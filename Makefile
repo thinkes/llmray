@@ -1,0 +1,33 @@
+GO ?= go
+BINARY := bin/llmray
+WASM_DIR := dist/web
+
+.PHONY: all build test wasm install-plugin clean
+
+all: test build wasm
+
+install-plugin: build
+	@mkdir -p ~/.gemini/config/plugins/llmray/bin
+	@cp -R integrations/antigravity-plugin/* ~/.gemini/config/plugins/llmray/
+	@cp $(BINARY) ~/.gemini/config/plugins/llmray/bin/llmray
+	@chmod +x ~/.gemini/config/plugins/llmray/bin/llmray
+	@echo "Installed LLMRay MCP App plugin into ~/.gemini/config/plugins/llmray/"
+
+build:
+	@mkdir -p bin
+	$(GO) build -trimpath -ldflags="-s -w" -o $(BINARY) ./cmd/llmray
+	@echo "Built native single-file CLI: $(BINARY)"
+
+test:
+	$(GO) test -v ./...
+
+wasm:
+	@mkdir -p $(WASM_DIR)
+	GOOS=js GOARCH=wasm $(GO) build -trimpath -ldflags="-s -w" -o $(WASM_DIR)/llmray.wasm ./cmd/wasm
+	@cp web/index.html $(WASM_DIR)/index.html
+	@WASM_JS=$$(find -L "$$($(GO) env GOROOT)" -name "wasm_exec.js" | head -n 1); \
+	if [ -n "$$WASM_JS" ]; then cp "$$WASM_JS" $(WASM_DIR)/wasm_exec.js; fi
+	@echo "Built serverless static WebAssembly bundle in $(WASM_DIR)/"
+
+clean:
+	rm -rf bin dist

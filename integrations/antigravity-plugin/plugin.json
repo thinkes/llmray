@@ -1,0 +1,18 @@
+{
+  "name": "llmray",
+  "displayName": "LLMRay 模型听诊器",
+  "version": "0.2.0",
+  "description": "在对话内直接检测当前大模型的真实特征画像、候选模型概率与现场推理出力，或一键对第三方 API / 中转站进行防作弊验真与账单核对。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "用 LLMRay 测一下你当前模型的真实特征并直接在对话里展示听诊卡片",
+    "打开 LLMRay 模型听诊面板",
+    "帮我用 LLMRay 听诊一下第三方 API 接口有没有偷换模型或降智"
+  ],
+  "author": {
+    "name": "thinkes",
+    "url": "https://github.com/thinkes"
+  },
+  "homepage": "https://github.com/thinkes/llmray",
+  "repository": "https://github.com/thinkes/llmray"
+}

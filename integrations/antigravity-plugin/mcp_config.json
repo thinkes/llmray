@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "llmray": {
+      "command": "${PLUGIN_ROOT}/bin/llmray",
+      "args": ["mcp"]
+    }
+  }
+}

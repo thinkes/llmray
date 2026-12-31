@@ -1,0 +1,16 @@
+# Build artifacts
+/bin/
+/dist/
+*.wasm
+*.exe
+
+# Local diagnostic outputs & raw samples
+*.svg
+!integrations/**/assets/*.svg
+data/snapshots/*.jsonl
+
+# OS & editor files
+.DS_Store
+.idea/
+.vscode/
+*.swp
