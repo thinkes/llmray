@@ -5,14 +5,15 @@
 </p>
 
 <p align="center">
+  <a href="https://thinkes.github.io/llmray/"><img src="https://img.shields.io/badge/在线网页版-纯浏览器%20WASM%20免安装-10B981" alt="在线网页版" /></a>
   <img src="https://img.shields.io/badge/Go-Pure%20Go%20(0%20deps)-00ADD8?logo=go&logoColor=white" alt="Pure Go" />
-  <img src="https://img.shields.io/badge/MCP%20App-SEP--1865-10B981" alt="MCP App" />
-  <img src="https://img.shields.io/badge/WASM-Serverless-654FF0?logo=webassembly&logoColor=white" alt="WASM" />
+  <img src="https://img.shields.io/badge/MCP%20App-SEP--1865-6366F1" alt="MCP App" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
 </p>
 
 > **Identity × Effort × Conformal Drift**  
-> 100% 纯 Go 构建（零第三方依赖、单文件二进制），原生支持 **IDE 内置 MCP App 插件（Antigravity / Claude Code / Claude Desktop / Cursor / Codex）**、**CLI 深度验货** 与 **零后端 WASM 静态页**。同时面向 **官方直连 / 会员用户**（查看当前模型真实特征、查暗降、抓灰度切版）与 **API / 中转站用户**（破网关正则白名单、拆混池掺水比例、测阶梯长上下文偷换模与账单虚报）。
+> 100% 纯 Go 构建（零第三方依赖、单文件预编译二进制——**普通用户完全不需要本地安装 Go 环境**，Windows / macOS / Linux 开箱即用），原生支持 **IDE 内置 MCP App 插件（Antigravity / Claude Code / Claude Desktop / Cursor / Codex）**、**CLI 深度验货** 与 **免费零后端 WASM 在线网页**（[**点此在线体验 →**](https://thinkes.github.io/llmray/)）。  
+> 同时面向 **官方直连 / 会员用户**（查看当前模型真实特征、查暗降、抓灰度切版）与 **API / 中转站用户**（破网关正则白名单、拆混池掺水比例、测阶梯长上下文偷换模与账单虚报）。
 
 ---
 
@@ -47,27 +48,44 @@
 
 ## 具体使用指南（按场景）
 
-### 场景 1：在 Antigravity / IDE 聊天框里直接自测（无需 API Key）
+### 方式 0：免安装在线网页版（浏览器 WASM 纯本地计算）
 
-1. 一键编译并安装为 Antigravity 原生插件：
-   ```bash
-   make install-plugin
-   ```
-   *（若仓库中存在 `data/bank.v1.json.gz`，会自动一并同步到插件目录并由服务端自动发现加载。）*
-2. 打开任意新对话，直接发一句：
-   - `用 LLMRay 测一下你当前模型的真实特征` → 自动无感知完成自测，并在对话流内**弹出交互式三栏听诊卡片**。
-   - `打开 LLMRay 模型听诊面板` → 打开侧边栏交互工作台，支持一键自测、粘贴网页端回复或填中转站 API 验真。
+直接打开 **[https://thinkes.github.io/llmray/](https://thinkes.github.io/llmray/)** —— 无需安装任何软件或 Go 环境，Windows / macOS / Linux / 手机浏览器即开即用，自动加载最新实测 `bank.v1.json.gz`，全部解析与算分在浏览器本地完成，零数据上传。
 
-如果要在 **Claude Code / Claude Desktop / Cursor / Codex** 等通用 MCP 客户端中使用：
-```bash
-make build
+---
+
+### 场景 1：免 Go 一键安装并在 IDE 聊天框里自测（无需 API Key）
+
+**不需要安装 Go 环境**——通过预编译脚本一键安装原生二进制（Windows 自动装 `llmray.exe`，macOS/Linux 自动装 `llmray`）与 Antigravity MCP App 插件，或直接前往 [GitHub Releases](https://github.com/thinkes/llmray/releases) 下载对应平台压缩包：
+
+**Windows（PowerShell 一键安装）：**
+```powershell
+irm https://raw.githubusercontent.com/thinkes/llmray/main/scripts/install.ps1 | iex
 ```
-在客户端 MCP 配置中加入指向 `bin/llmray` 的配置：
+
+**macOS / Linux（终端一键安装）：**
+```bash
+curl -fsSL https://raw.githubusercontent.com/thinkes/llmray/main/scripts/install.sh | bash
+```
+
+*（开发者源码编译安装：`make install-plugin`。）*
+
+安装完成后，在 Antigravity 打开任意新对话，直接发一句：
+- `用 LLMRay 测一下你当前模型的真实特征` → 自动无感知完成自测，并在对话流内**弹出交互式三栏听诊卡片**。
+- `打开 LLMRay 模型听诊面板` → 打开侧边栏交互工作台，支持一键自测、粘贴网页端回复或填中转站 API 验真。
+
+**新模型发布时，无需重下二进制或重拉 MCP，一条命令热更新模型特征库：**
+```bash
+llmray update-bank
+```
+该命令只拉取最新 ~18 KB 的 `bank.v1.json.gz` 到 `~/.llmray/bank.v1.json.gz`，CLI 与 MCP 插件下次启动自动优先加载。
+
+如果要在 **Claude Code / Claude Desktop / Cursor / Codex** 等通用 MCP 客户端中使用，只需在客户端 MCP 配置中指向下载好的 `llmray`（Windows 为 `llmray.exe`）：
 ```json
 {
   "mcpServers": {
     "llmray": {
-      "command": "/absolute/path/to/llmray/bin/llmray",
+      "command": "/absolute/path/to/llmray",
       "args": ["mcp"]
     }
   }
@@ -225,6 +243,8 @@ LLMRay 的思路受益于学术界与开源社区在大模型行为指纹、中�
 
 ---
 
-## 开源协议
+## 免责声明与开源协议
+
+> **统计学免责声明：** LLMRay 输出的归属概率、漂移告警与推理出力评分均为基于行为分布特征的统计学推断，仅作工程排查、质量监控与学术研究参考，不构成对任何模型厂商或 API 服务商的绝对法律/技术定性。CLI、MCP 插件与浏览器 WASM 版全部计算均在用户本机完成，LLMRay 不收集、不转发任何用户的对话内容或 API Key。
 
 本项目基于 [MIT License](./LICENSE) 开源。

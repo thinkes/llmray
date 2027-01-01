@@ -1,6 +1,7 @@
 package bank
 
 import (
+	"bytes"
 	"compress/gzip"
 	"encoding/json"
 	"fmt"
@@ -103,17 +104,11 @@ type RawSampleRecord struct {
 	Features         extract.ExtractedFeatures `json:"features"`
 }
 
-// LoadFromFile loads a JSON or .json.gz ReferenceBank from disk.
-func LoadFromFile(path string) (*ReferenceBank, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-
-	var reader io.Reader = f
-	if len(path) > 3 && path[len(path)-3:] == ".gz" {
-		gz, err := gzip.NewReader(f)
+// LoadFromBytes parses a JSON or gzip-compressed JSON ReferenceBank from raw bytes.
+func LoadFromBytes(data []byte) (*ReferenceBank, error) {
+	var reader io.Reader = bytes.NewReader(data)
+	if len(data) >= 2 && data[0] == 0x1f && data[1] == 0x8b {
+		gz, err := gzip.NewReader(bytes.NewReader(data))
 		if err != nil {
 			return nil, err
 		}
@@ -126,6 +121,15 @@ func LoadFromFile(path string) (*ReferenceBank, error) {
 	}
 	b.EnsureGlobalPriors()
 	return &b, nil
+}
+
+// LoadFromFile loads a JSON or .json.gz ReferenceBank from disk.
+func LoadFromFile(path string) (*ReferenceBank, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return LoadFromBytes(data)
 }
 
 // SaveToFile writes a JSON or .json.gz ReferenceBank to disk.

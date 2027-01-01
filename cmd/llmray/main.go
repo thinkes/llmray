@@ -52,6 +52,8 @@ func main() {
 		err = cmdCalibrate(args)
 	case "diff":
 		err = cmdDiff(args)
+	case "update-bank":
+		err = cmdUpdateBank(args)
 	case "-h", "--help", "help":
 		printUsage()
 		return
@@ -81,7 +83,8 @@ Commands:
   collect    批量采集官方直连基准样本 (.jsonl)，支持 --provider 锁定原厂节点并自动做灰度纯度自检
   record     离线录入单条手测/自测回复到 .jsonl（适用于 Antigravity / 网页端等无独立 API 模型）
   calibrate  从 .jsonl 拟合基准库（支持多期快照保留、--merge-default 增量合并与灰度双峰报警/拆簇）
-  diff       检测单个 .jsonl 是否混入灰度分流（--purity），或对比两期样本/库内快照是否静默换版
+  diff         检测单个 .jsonl 是否混入灰度分流（--purity），或对比两期样本/库内快照是否静默换版
+  update-bank  免重编一键在线拉取最新基准库 (bank.v1.json.gz) 到本机缓存，CLI 与 MCP 自动生效
 `)
 }
 
@@ -118,13 +121,25 @@ func resolveBankPath(explicit string) string {
 	if envPath := strings.TrimSpace(os.Getenv("LLMRAY_BANK")); envPath != "" {
 		return envPath
 	}
-	candidates := []string{
+	var candidates []string
+	// 1. User-updated global cache (~/.llmray/bank.v1.json.gz) takes precedence when present
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		candidates = append(candidates,
+			filepath.Join(home, ".llmray", "bank.v1.json.gz"),
+			filepath.Join(home, ".llmray", "bank.v1.json"),
+		)
+	}
+	// 2. Working directory data/ folder
+	candidates = append(candidates,
 		filepath.Join("data", "bank.v1.json.gz"),
 		filepath.Join("data", "bank.v1.json"),
-	}
+	)
+	// 3. Alongside executable (flat release zip or plugin bin/ + data/ layout)
 	if exe, err := os.Executable(); err == nil {
 		exeDir := filepath.Dir(exe)
 		candidates = append(candidates,
+			filepath.Join(exeDir, "data", "bank.v1.json.gz"),
+			filepath.Join(exeDir, "data", "bank.v1.json"),
 			filepath.Join(exeDir, "..", "data", "bank.v1.json.gz"),
 			filepath.Join(exeDir, "..", "data", "bank.v1.json"),
 		)
@@ -946,6 +961,71 @@ func detectShellFromRaw(raw string) string {
 	default:
 		return "stealth"
 	}
+}
+
+const defaultRemoteBankURL = "https://raw.githubusercontent.com/thinkes/llmray/main/data/bank.v1.json.gz"
+
+func cmdUpdateBank(args []string) error {
+	fs := flag.NewFlagSet("update-bank", flag.ContinueOnError)
+	url := fs.String("url", defaultRemoteBankURL, "远程基准库下载地址 (.json 或 .json.gz)")
+	outPath := fs.String("out", "", "保存路径（默认写入 ~/.llmray/bank.v1.json.gz，CLI 与 MCP 自动优先加载）")
+	timeoutSec := fs.Int("timeout", 30, "下载超时秒数")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	dest := strings.TrimSpace(*outPath)
+	if dest == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return fmt.Errorf("无法获取用户主目录: %w", err)
+		}
+		dest = filepath.Join(home, ".llmray", "bank.v1.json.gz")
+	}
+
+	fmt.Fprintf(os.Stderr, "正在拉取最新基准库: %s ...\n", *url)
+	hc := &http.Client{Timeout: time.Duration(*timeoutSec) * time.Second}
+	resp, err := hc.Get(*url)
+	if err != nil {
+		return fmt.Errorf("下载失败: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("远程返回 HTTP %d", resp.StatusCode)
+	}
+	rawBytes, err := io.ReadAll(io.LimitReader(resp.Body, 20*1024*1024))
+	if err != nil {
+		return fmt.Errorf("读取响应失败: %w", err)
+	}
+
+	// Validate integrity before touching disk
+	rb, err := bank.LoadFromBytes(rawBytes)
+	if err != nil {
+		return fmt.Errorf("基准库校验失败（已取消覆盖）: %w", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return err
+	}
+	tmpPath := dest + ".tmp"
+	if err := os.WriteFile(tmpPath, rawBytes, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, dest); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+
+	calibrated := 0
+	for _, m := range rb.Models {
+		if s := m.Latest(); s != nil && s.Source != "bootstrap-calibrated" {
+			calibrated++
+		}
+	}
+	fmt.Printf("✔ 基准库已更新至 %s (共 %d 个模型，其中 %d 款实测标定，%.1f KB)\n",
+		dest, len(rb.Models), calibrated, float64(len(rawBytes))/1024.0)
+	fmt.Println("  CLI 与 MCP 插件下次启动将自动优先加载此最新库（无需重新下载二进制）。")
+	return nil
 }
 
 func writeOutputs(diag *scorer.Diagnosis, meta report.Meta, svgOut, jsonOut string) error {

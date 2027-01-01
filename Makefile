@@ -27,6 +27,7 @@ wasm:
 	@mkdir -p $(WASM_DIR)
 	GOOS=js GOARCH=wasm $(GO) build -trimpath -ldflags="-s -w" -o $(WASM_DIR)/llmray.wasm ./cmd/wasm
 	@cp web/index.html $(WASM_DIR)/index.html
+	@if [ -f data/bank.v1.json.gz ]; then cp data/bank.v1.json.gz $(WASM_DIR)/bank.v1.json.gz; fi
 	@WASM_JS=$$(find -L "$$($(GO) env GOROOT)" -name "wasm_exec.js" | head -n 1); \
 	if [ -n "$$WASM_JS" ]; then cp "$$WASM_JS" $(WASM_DIR)/wasm_exec.js; fi
 	@echo "Built serverless static WebAssembly bundle in $(WASM_DIR)/"

@@ -106,7 +106,7 @@
   <header>
     <div>
       <h1>LLMRay 实况听诊与特征解剖台 <span class="tag" id="runtimeBadge">检测运行模式中…</span></h1>
-      <div class="sub">不仅看候选模型概率，还直接把当前模型的「数值潜意识偏置 · 代码微决策 · 动态推理验算 · 五维马氏偏差」全部摊开</div>
+      <div class="sub">不仅看候选模型概率，还直接把当前模型的「数值潜意识偏置 · 代码微决策 · 动态推理验算 · 五维马氏偏差」全部摊开 · <a href="https://github.com/thinkes/llmray" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">GitHub 开源仓库 ↗</a></div>
     </div>
   </header>
 
@@ -245,6 +245,10 @@
       <div class="slots-grid" id="slotsGrid"></div>
     </div>
   </div>
+
+  <div class="hint" style="margin-top:24px;text-align:center">
+    纯本地计算（零后端、不上传任何对话或 Key）· 诊断结果基于统计学行为特征概率推断，仅作工程排查与研究参考，不构成对任何服务商的绝对定性 · MIT License
+  </div>
 </div>
 
 <script src="wasm_exec.js" onerror="window.__noWasmExec=true"></script>
@@ -280,6 +284,18 @@ async function initRuntime() {
       mode = "wasm";
       badge.textContent = "纯浏览器 WASM (零后端)";
       document.getElementById("tabApi").style.display = "none";
+      if (window.llmrayLoadBankBytes) {
+        try {
+          const br = await fetch("./bank.v1.json.gz");
+          if (br.ok) {
+            const bytes = new Uint8Array(await br.arrayBuffer());
+            const info = JSON.parse(window.llmrayLoadBankBytes(bytes));
+            if (info.ok) {
+              badge.textContent = `纯浏览器 WASM · ${info.total_models} 模型 (${info.calibrated_models} 实测)`;
+            }
+          }
+        } catch (_) {}
+      }
       await genProbe();
       return;
     } catch (e) {

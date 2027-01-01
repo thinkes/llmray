@@ -16,6 +16,34 @@ import (
 func main() {
 	engine := scorer.NewEngine(bank.DefaultBank())
 
+	js.Global().Set("llmrayLoadBankBytes", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) == 0 {
+			b, _ := json.Marshal(map[string]any{"error": "missing bank bytes"})
+			return string(b)
+		}
+		jsArr := args[0]
+		buf := make([]byte, jsArr.Get("byteLength").Int())
+		js.CopyBytesToGo(buf, jsArr)
+		rb, err := bank.LoadFromBytes(buf)
+		if err != nil {
+			b, _ := json.Marshal(map[string]any{"error": err.Error()})
+			return string(b)
+		}
+		engine = scorer.NewEngine(rb)
+		calibrated := 0
+		for _, m := range rb.Models {
+			if s := m.Latest(); s != nil && s.Source != "bootstrap-calibrated" {
+				calibrated++
+			}
+		}
+		b, _ := json.Marshal(map[string]any{
+			"ok":                true,
+			"total_models":      len(rb.Models),
+			"calibrated_models": calibrated,
+		})
+		return string(b)
+	}))
+
 	js.Global().Set("llmrayGenerateProbe", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		kind := "stealth"
 		seed := ""

@@ -1,3 +1,3 @@
 module github.com/thinkes/llmray
 
-go 1.27.5
+go 1.22

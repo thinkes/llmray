@@ -1,0 +1,89 @@
+name: Release Cross-Platform Binaries
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.2.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Run unit tests
+        run: go test -count=1 ./...
+
+      - name: Cross-compile zero-dependency binaries (Windows / macOS / Linux)
+        run: |
+          mkdir -p dist/release
+          TARGETS="windows/amd64 windows/arm64 darwin/arm64 darwin/amd64 linux/amd64 linux/arm64"
+          for target in $TARGETS; do
+            GOOS="${target%/*}"
+            GOARCH="${target#*/}"
+            STAGE="dist/stage/llmray-${GOOS}-${GOARCH}"
+            rm -rf "$STAGE"
+            mkdir -p "$STAGE/data" "$STAGE/antigravity-plugin/bin" "$STAGE/antigravity-plugin/data"
+
+            EXT=""
+            if [ "$GOOS" = "windows" ]; then EXT=".exe"; fi
+
+            echo "Building llmray-${GOOS}-${GOARCH}${EXT}..."
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="-s -w" -o "$STAGE/llmray${EXT}" ./cmd/llmray
+
+            cp README.md README.zh-CN.md LICENSE "$STAGE/"
+            if [ -f data/bank.v1.json.gz ]; then
+              cp data/bank.v1.json.gz "$STAGE/data/"
+              cp data/bank.v1.json.gz "$STAGE/antigravity-plugin/data/"
+            fi
+
+            # Package ready-to-drop Antigravity plugin for target OS
+            cp -R integrations/antigravity-plugin/* "$STAGE/antigravity-plugin/"
+            cp "$STAGE/llmray${EXT}" "$STAGE/antigravity-plugin/bin/llmray${EXT}"
+            if [ "$GOOS" = "windows" ]; then
+              printf '%s\n' \
+                '{' \
+                '  "mcpServers": {' \
+                '    "llmray": {' \
+                '      "command": "cmd.exe",' \
+                '      "args": ["/c", "${PLUGIN_ROOT}\\bin\\llmray.exe", "mcp"]' \
+                '    }' \
+                '  }' \
+                '}' > "$STAGE/antigravity-plugin/mcp_config.json"
+              (cd dist/stage && zip -qr "../release/llmray-${GOOS}-${GOARCH}.zip" "llmray-${GOOS}-${GOARCH}")
+            else
+              chmod +x "$STAGE/llmray" "$STAGE/antigravity-plugin/bin/llmray"
+              tar -C dist/stage -czf "dist/release/llmray-${GOOS}-${GOARCH}.tar.gz" "llmray-${GOOS}-${GOARCH}"
+            fi
+          done
+
+          if [ -f data/bank.v1.json.gz ]; then
+            cp data/bank.v1.json.gz dist/release/bank.v1.json.gz
+          fi
+          (cd dist/release && sha256sum * > checksums.txt)
+          ls -lh dist/release/
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          fi
+          gh release create "$TAG" dist/release/* \
+            --title "LLMRay $TAG" \
+            --generate-notes \
+            --verify-tag=false || gh release upload "$TAG" dist/release/* --clobber

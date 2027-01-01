@@ -5,14 +5,14 @@
 </p>
 
 <p align="center">
+  <a href="https://thinkes.github.io/llmray/"><img src="https://img.shields.io/badge/Live%20Web%20App-Zero--Backend%20WASM-10B981" alt="Live Web App" /></a>
   <img src="https://img.shields.io/badge/Go-Pure%20Go%20(0%20deps)-00ADD8?logo=go&logoColor=white" alt="Pure Go" />
-  <img src="https://img.shields.io/badge/MCP%20App-SEP--1865-10B981" alt="MCP App" />
-  <img src="https://img.shields.io/badge/WASM-Serverless-654FF0?logo=webassembly&logoColor=white" alt="WASM" />
+  <img src="https://img.shields.io/badge/MCP%20App-SEP--1865-6366F1" alt="MCP App" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
 </p>
 
 > **Identity × Effort × Conformal Drift**  
-> Built in **100% pure Go** (zero external dependencies, single binary) with native **IDE MCP App plugin support** (Antigravity / Claude Code / Claude Desktop / Cursor / Codex), a **CLI deep-audit toolkit**, and a **serverless WebAssembly UI**.  
+> Built in **100% pure Go** (zero external dependencies, single binary — **end users do NOT need Go installed**) with native **IDE MCP App plugin support** (Antigravity / Claude Code / Claude Desktop / Cursor / Codex), a **CLI deep-audit toolkit**, and a **free zero-backend WebAssembly web app** ([**Try Online →**](https://thinkes.github.io/llmray/)).  
 > Designed for both **direct-subscription users** (inspect your live model's true behavioral fingerprint, catch silent reasoning-effort downgrades, spot A/B rollouts & silent version switches) and **API / relay users** (defeat regex probe whitelists, decompose mixed-model pools, detect long-context silent rerouting, and audit `usage.prompt_tokens` billing inflation).
 
 ---
@@ -48,27 +48,44 @@ The LLM verification community has produced many inspiring open-source tools and
 
 ## Concrete Usage Guide
 
-### Scenario 1: Self-Check Inside Antigravity / IDE Chat (No API Key Needed)
+### Option 0: Zero-Install Online Web App (Browser WASM, 100% Client-Side)
 
-1. Build and install the native Antigravity plugin:
-   ```bash
-   make install-plugin
-   ```
-   *(If `data/bank.v1.json.gz` exists, it is automatically bundled into the plugin and loaded on startup.)*
-2. Open any new conversation and say:
-   - `"Run LLMRay to inspect your current model's real behavioral fingerprint"` → auto-runs a stealth self-test and renders the **inline interactive 3-tab card**.
-   - `"Open the LLMRay workbench panel"` → opens the side-pane UI where you can trigger self-tests, paste external web replies, or audit third-party APIs.
+Just open **[https://thinkes.github.io/llmray/](https://thinkes.github.io/llmray/)** — nothing to install, works on Windows / macOS / Linux / mobile, automatically loads the latest calibrated `bank.v1.json.gz`, and runs 100% locally in your browser (zero data leaves your device).
 
-For **Claude Code / Claude Desktop / Cursor / Codex** (generic MCP clients):
-```bash
-make build
+---
+
+### Scenario 1: Zero-Go Install & Self-Check Inside IDE Chat (No API Key Needed)
+
+**No Go toolchain required** — install precompiled native binaries (`llmray.exe` on Windows, `llmray` on macOS/Linux) plus the Antigravity MCP App plugin in one command, or grab an archive directly from [GitHub Releases](https://github.com/thinkes/llmray/releases):
+
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/thinkes/llmray/main/scripts/install.ps1 | iex
 ```
-Register the binary in your client's MCP config:
+
+**macOS / Linux:**
+```bash
+curl -fsSL https://raw.githubusercontent.com/thinkes/llmray/main/scripts/install.sh | bash
+```
+
+*(Building from source with Go: `make install-plugin`.)*
+
+Once installed, open any new conversation in Antigravity and say:
+- `"Run LLMRay to inspect your current model's real behavioral fingerprint"` → auto-runs a stealth self-test and renders the **inline interactive 3-tab card**.
+- `"Open the LLMRay workbench panel"` → opens the side-pane UI where you can trigger self-tests, paste external web replies, or audit third-party APIs.
+
+**Keep model signatures fresh without reinstalling the binary / MCP server:**
+```bash
+llmray update-bank
+```
+This pulls only the latest ~18 KB `bank.v1.json.gz` into `~/.llmray/bank.v1.json.gz`, which both the CLI and MCP plugin automatically prioritize on next startup.
+
+For **Claude Code / Claude Desktop / Cursor / Codex** (generic MCP clients), point your MCP config at the downloaded `llmray` / `llmray.exe`:
 ```json
 {
   "mcpServers": {
     "llmray": {
-      "command": "/absolute/path/to/llmray/bin/llmray",
+      "command": "/absolute/path/to/llmray",
       "args": ["mcp"]
     }
   }
@@ -226,6 +243,8 @@ LLMRay stands on the shoulders of awesome academic research and open-source work
 
 ---
 
-## License
+## Disclaimer & License
+
+> **Statistical Disclaimer:** LLMRay's attributions, drift alerts, and effort scores are probabilistic inferences based on observed behavioral distributions. They are intended solely for engineering diagnostics, quality monitoring, and research—not as definitive legal or forensic proof against any model provider or API vendor. All local CLI, MCP, and browser WASM computations run strictly on your own device without transmitting your prompts or API keys to any LLMRay backend.
 
 Released under the [MIT License](./LICENSE).
