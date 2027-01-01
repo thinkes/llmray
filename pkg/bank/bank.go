@@ -86,19 +86,21 @@ type ReferenceBank struct {
 	Models         []ModelProfile    `json:"models"`
 }
 
-// RawSampleRecord stores one collected sample run for `llmray collect` & `llmray calibrate`.
+// RawSampleRecord stores one collected sample run for `llmray collect`, `llmray record` & `llmray calibrate`.
 type RawSampleRecord struct {
-	ModelID      string                    `json:"model_id"`
-	DisplayName  string                    `json:"display_name,omitempty"`
-	Family       string                    `json:"family,omitempty"`
-	Tier         string                    `json:"tier,omitempty"`
-	CapturedAt   string                    `json:"captured_at"`
-	Source       string                    `json:"source"`
-	ShellKind    string                    `json:"shell_kind"`
-	TTFTMs       int64                     `json:"ttft_ms,omitempty"`
-	TPS          float64                   `json:"tps,omitempty"`
-	ThinkRatio   float64                   `json:"think_ratio,omitempty"`
-	Features     extract.ExtractedFeatures `json:"features"`
+	ModelID          string                    `json:"model_id"`
+	DisplayName      string                    `json:"display_name,omitempty"`
+	Family           string                    `json:"family,omitempty"`
+	Tier             string                    `json:"tier,omitempty"`
+	CapturedAt       string                    `json:"captured_at"`
+	Source           string                    `json:"source"`
+	UpstreamProvider string                    `json:"upstream_provider,omitempty"`
+	UpstreamModel    string                    `json:"upstream_model,omitempty"`
+	ShellKind        string                    `json:"shell_kind"`
+	TTFTMs           int64                     `json:"ttft_ms,omitempty"`
+	TPS              float64                   `json:"tps,omitempty"`
+	ThinkRatio       float64                   `json:"think_ratio,omitempty"`
+	Features         extract.ExtractedFeatures `json:"features"`
 }
 
 // LoadFromFile loads a JSON or .json.gz ReferenceBank from disk.
@@ -393,13 +395,17 @@ func fitSnapshotFromRecords(recs []RawSampleRecord) ModelSnapshot {
 	for _, r := range recs {
 		f := r.Features
 		for _, s := range f.Slots {
-			if s.NormEntity == "" {
+			ent := s.NormEntity
+			if s.RawEntity != "" {
+				ent = extract.NormalizeEntity(s.RawEntity)
+			}
+			if ent == "" {
 				continue
 			}
 			if snap.EntityPriors[s.SlotID] == nil {
 				snap.EntityPriors[s.SlotID] = make(map[string]float64)
 			}
-			snap.EntityPriors[s.SlotID][s.NormEntity] += 1.0
+			snap.EntityPriors[s.SlotID][ent] += 1.0
 		}
 		if f.Numeric.ValidCount > 0 {
 			for k := 0; k < 8; k++ {

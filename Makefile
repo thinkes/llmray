@@ -7,10 +7,12 @@ WASM_DIR := dist/web
 all: test build wasm
 
 install-plugin: build
-	@mkdir -p ~/.gemini/config/plugins/llmray/bin
+	@mkdir -p ~/.gemini/config/plugins/llmray/bin ~/.gemini/config/plugins/llmray/data
 	@cp -R integrations/antigravity-plugin/* ~/.gemini/config/plugins/llmray/
 	@cp $(BINARY) ~/.gemini/config/plugins/llmray/bin/llmray
 	@chmod +x ~/.gemini/config/plugins/llmray/bin/llmray
+	@if [ -f data/bank.v1.json.gz ]; then cp data/bank.v1.json.gz ~/.gemini/config/plugins/llmray/data/; fi
+	@if [ -f data/bank.v1.json ]; then cp data/bank.v1.json ~/.gemini/config/plugins/llmray/data/; fi
 	@echo "Installed LLMRay MCP App plugin into ~/.gemini/config/plugins/llmray/"
 
 build:

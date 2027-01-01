@@ -57,12 +57,28 @@ make build
   --model claude-opus-4-6 --rounds 8 --ladder 4k,32k,64k --svg full_audit.svg
 ```
 
-### 4. 众包采集与离线标定
+### 4. 众包采集、灰度防污染与跨期漂移监控
 
 ```bash
-./bin/llmray collect --proto anthropic --model claude-opus-4-6 \
-  --name "Claude Opus 4.6" --family claude --tier frontier-reasoning \
-  --runs 40 --out data/snapshots/claude-opus-4-6.jsonl
+# 1) 官方 API / OpenRouter 锁原厂 Provider 批量采集（采集完自动执行灰度双峰纯度检测）
+./bin/llmray collect --proto openai --base-url https://openrouter.ai/api/v1 \
+  --key "$OPENROUTER_API_KEY" --provider Anthropic \
+  --model anthropic/claude-opus-4.6 --name "Claude Opus 4.6" \
+  --family claude --tier frontier-reasoning \
+  --runs 30 --out data/snapshots/claude-opus-4-6.jsonl
 
-./bin/llmray calibrate --in data/snapshots/ --out data/bank.v1.json.gz
+# 2) 无独立 API 模型（如 Antigravity / 网页端）离线录入单条回复
+pbpaste | ./bin/llmray record --model gemini-4-neon --name "Gemini 4 Neon" \
+  --family gemini --tier frontier-reasoning --source antigravity-session \
+  --out data/snapshots/gemini-4-neon.jsonl
+
+# 3) 标定基准库：按日期保留多期快照 + 增量合并进默认库 + 检出灰度混杂时自动拆簇
+./bin/llmray calibrate --in data/snapshots/ --out data/bank.v1.json.gz \
+  --keep-snapshots --merge-default --split-dir data/split_review
+
+# 4) 灰度纯度自检 / 跨期静默换版对比（如抓 neon -> neon2 静默升级）
+./bin/llmray diff --purity data/snapshots/gemini-4-neon.jsonl --split-dir data/split_review
+./bin/llmray diff --base data/snapshots/neon-w1.jsonl --target data/snapshots/neon-w2.jsonl
+./bin/llmray diff --bank data/bank.v1.json.gz --model gemini-4-neon
 ```
+> 生成 `data/bank.v1.json.gz` 后，CLI 和 `make install-plugin` 安装的 MCP 插件都会自动发现并优先加载实测库（也可用 `LLMRAY_BANK` 或 `--bank` 显式指定）。

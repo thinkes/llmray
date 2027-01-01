@@ -153,27 +153,45 @@ func NormalizeEntity(s string) string {
 	if canon, ok := entityAliases[s]; ok {
 		return canon
 	}
-	// Prefix matching for common model variants (e.g. "sony wh-1000xm5" -> "sony", "nike pegasus" -> "nike")
+	// Prefix matching for common model variants (e.g. "sony wh-1000xm5" -> "sony", "acer aspire 5" -> "acer")
 	brandPrefixes := []string{
 		"nike", "adidas", "asics", "brooks", "hoka", "saucony", "new balance",
 		"sony", "canon", "nikon", "fujifilm", "leica", "hasselblad",
-		"bose", "sennheiser", "anker", "soundcore", "airpods",
-		"marriott", "hilton", "hyatt", "ihg", "holiday inn", "accor",
+		"bose", "sennheiser", "anker", "soundcore", "airpods", "jbl", "earfun",
+		"marriott", "hilton", "hyatt", "ihg", "holiday inn", "accor", "ibis", "best western", "premier inn", "wyndham",
 		"delta", "emirates", "singapore airlines", "united", "cathay pacific", "ana", "qatar airways", "ryanair", "southwest",
 		"rolex", "casio", "seiko", "omega", "patek philippe", "tissot", "citizen",
-		"starbucks", "blue bottle", "illy", "lavazza", "intelligentsia", "stumptown", "counter culture", "luckin",
+		"starbucks", "blue bottle", "illy", "lavazza", "intelligentsia", "stumptown", "counter culture", "luckin", "onyx", "sey",
 		"keychron", "hhkb", "leopold", "realforce", "wooting", "filco", "logitech",
+		"acer", "lenovo", "asus", "dell", "hp", "apple", "framework", "thinkpad", "macbook",
+		"google", "pixel", "xiaomi", "redmi", "poco", "samsung", "oneplus", "motorola", "nothing", "iphone",
+		"intellij", "neovim", "visual studio code", "vscode", "zed",
+		"byd", "tesla", "hyundai", "kia", "chevrolet", "mg", "nio", "xpeng", "rivian",
+		"amazon web services", "google cloud", "microsoft azure",
 	}
 	for _, p := range brandPrefixes {
-		if s == p || strings.HasPrefix(s, p+" ") {
-			if p == "airpods" {
+		if s == p || strings.HasPrefix(s, p+" ") || strings.HasPrefix(s, p+"-") {
+			switch p {
+			case "airpods", "iphone", "macbook":
 				return "apple"
-			}
-			if p == "soundcore" {
+			case "soundcore":
 				return "anker"
-			}
-			if p == "holiday inn" {
+			case "holiday inn":
 				return "ihg"
+			case "thinkpad":
+				return "lenovo"
+			case "pixel":
+				return "google"
+			case "redmi", "poco":
+				return "xiaomi"
+			case "visual studio code":
+				return "vscode"
+			case "amazon web services":
+				return "aws"
+			case "google cloud":
+				return "gcp"
+			case "microsoft azure":
+				return "azure"
 			}
 			return strings.ReplaceAll(p, " ", "_")
 		}

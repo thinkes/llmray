@@ -30,7 +30,8 @@ type RequestConfig struct {
 	APIKey        string
 	Model         string
 	Prompt        string
-	ContextTokens int // Optional context padding size (e.g. 4096, 32768) for stepped ladder checks
+	ProviderOnly  []string // Optional OpenRouter provider pinning (sets provider.only + allow_fallbacks=false)
+	ContextTokens int      // Optional context padding size (e.g. 4096, 32768) for stepped ladder checks
 	EnableCache   bool
 	Timeout       time.Duration
 }
@@ -46,6 +47,8 @@ type CallMetrics struct {
 	ReasoningToks      int               `json:"reasoning_tokens"`
 	CacheReadToks      int               `json:"cache_read_tokens"`
 	TokenInflationPct  float64           `json:"token_inflation_pct"` // (reported - local_est) / local_est * 100
+	UpstreamProvider   string            `json:"upstream_provider,omitempty"`
+	UpstreamModel      string            `json:"upstream_model,omitempty"`
 	SuspiciousHeaders  map[string]string `json:"suspicious_headers,omitempty"`
 }
 
@@ -149,6 +152,12 @@ func callOpenAI(ctx context.Context, cfg RequestConfig, fullPrompt string) (*Cal
 		"stream":         true,
 		"stream_options": map[string]any{"include_usage": true},
 	}
+	if len(cfg.ProviderOnly) > 0 {
+		payload["provider"] = map[string]any{
+			"only":            cfg.ProviderOnly,
+			"allow_fallbacks": false,
+		}
+	}
 	bodyBytes, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 	if err != nil {
@@ -186,7 +195,9 @@ func callOpenAI(ctx context.Context, cfg RequestConfig, fullPrompt string) (*Cal
 		res.Metrics.TotalMs = time.Since(t0).Milliseconds()
 		res.Metrics.TTFTMs = res.Metrics.TotalMs
 		var parsed struct {
-			Choices []struct {
+			Model    string `json:"model"`
+			Provider string `json:"provider"`
+			Choices  []struct {
 				Message struct {
 					Content string `json:"content"`
 				} `json:"message"`
@@ -208,6 +219,8 @@ func callOpenAI(ctx context.Context, cfg RequestConfig, fullPrompt string) (*Cal
 		if len(parsed.Choices) > 0 {
 			res.Text = parsed.Choices[0].Message.Content
 		}
+		res.Metrics.UpstreamModel = parsed.Model
+		res.Metrics.UpstreamProvider = parsed.Provider
 		res.Metrics.ReportedPromptToks = parsed.Usage.PromptTokens
 		res.Metrics.ReportedOutputToks = parsed.Usage.CompletionTokens
 		res.Metrics.ReasoningToks = parsed.Usage.CompletionDetails.ReasoningTokens
@@ -233,7 +246,9 @@ func callOpenAI(ctx context.Context, cfg RequestConfig, fullPrompt string) (*Cal
 			res.Metrics.TTFTMs = time.Since(t0).Milliseconds()
 		}
 		var chunk struct {
-			Choices []struct {
+			Model    string `json:"model"`
+			Provider string `json:"provider"`
+			Choices  []struct {
 				Delta struct {
 					Content          string `json:"content"`
 					ReasoningContent string `json:"reasoning_content"`
@@ -251,6 +266,12 @@ func callOpenAI(ctx context.Context, cfg RequestConfig, fullPrompt string) (*Cal
 			} `json:"usage"`
 		}
 		if json.Unmarshal([]byte(data), &chunk) == nil {
+			if chunk.Model != "" {
+				res.Metrics.UpstreamModel = chunk.Model
+			}
+			if chunk.Provider != "" {
+				res.Metrics.UpstreamProvider = chunk.Provider
+			}
 			if len(chunk.Choices) > 0 {
 				sb.WriteString(chunk.Choices[0].Delta.Content)
 			}

@@ -143,3 +143,53 @@ func TestEvilRelayEndToEnd(t *testing.T) {
 			diag.Verdict, fmt.Sprintf("%+v", diag.Canary))
 	}
 }
+
+func TestOpenRouterProviderPinningAndMetadata(t *testing.T) {
+	var seenOnly []string
+	var seenFallback *bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Provider *struct {
+				Only           []string `json:"only"`
+				AllowFallbacks *bool    `json:"allow_fallbacks"`
+			} `json:"provider"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.Provider != nil {
+			seenOnly = req.Provider.Only
+			seenFallback = req.Provider.AllowFallbacks
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"model":    "anthropic/claude-opus-4.6",
+			"provider": "Anthropic",
+			"choices": []map[string]any{
+				{"message": map[string]string{"content": `{"ok":true}`}},
+			},
+			"usage": map[string]any{"prompt_tokens": 100, "completion_tokens": 20},
+		})
+	}))
+	defer srv.Close()
+
+	res, err := client.Call(context.Background(), client.RequestConfig{
+		Protocol:     client.ProtocolOpenAI,
+		BaseURL:      srv.URL,
+		APIKey:       "sk-or-test",
+		Model:        "anthropic/claude-opus-4.6",
+		Prompt:       "hi",
+		ProviderOnly: []string{"Anthropic"},
+	})
+	if err != nil {
+		t.Fatalf("call failed: %v", err)
+	}
+	if len(seenOnly) != 1 || seenOnly[0] != "Anthropic" {
+		t.Fatalf("expected provider.only=[Anthropic], got %v", seenOnly)
+	}
+	if seenFallback == nil || *seenFallback != false {
+		t.Fatalf("expected provider.allow_fallbacks=false, got %v", seenFallback)
+	}
+	if res.Metrics.UpstreamProvider != "Anthropic" || res.Metrics.UpstreamModel != "anthropic/claude-opus-4.6" {
+		t.Fatalf("expected upstream metadata captured, got provider=%q model=%q",
+			res.Metrics.UpstreamProvider, res.Metrics.UpstreamModel)
+	}
+}

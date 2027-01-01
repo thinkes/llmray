@@ -46,8 +46,12 @@ func main() {
 		err = cmdUI(args)
 	case "collect":
 		err = cmdCollect(args)
+	case "record":
+		err = cmdRecord(args)
 	case "calibrate":
 		err = cmdCalibrate(args)
+	case "diff":
+		err = cmdDiff(args)
 	case "-h", "--help", "help":
 		printUsage()
 		return
@@ -74,8 +78,10 @@ Commands:
   paste      离线解析粘贴的模型回复，输出双维概率/出力/暗改漂移报告及 SVG 体检卡
   check      对接 API / 中转站深度体检 (支持 --canary 明暗反作弊、--rounds 混池分解、--ladder 阶梯长文压测)
   ui         启动零依赖本地可视化工作台 (内置单文件网页，纯本地运行)
-  collect    批量采集官方直连基准样本 (.jsonl)，用于众包入库或每周漂移监控
-  calibrate  从采集的 .jsonl 样本拟合并导出带保形包络的基准库 (.json / .json.gz)
+  collect    批量采集官方直连基准样本 (.jsonl)，支持 --provider 锁定原厂节点并自动做灰度纯度自检
+  record     离线录入单条手测/自测回复到 .jsonl（适用于 Antigravity / 网页端等无独立 API 模型）
+  calibrate  从 .jsonl 拟合基准库（支持多期快照保留、--merge-default 增量合并与灰度双峰报警/拆簇）
+  diff       检测单个 .jsonl 是否混入灰度分流（--purity），或对比两期样本/库内快照是否静默换版
 `)
 }
 
@@ -94,14 +100,41 @@ func cmdMCP(args []string) error {
 }
 
 func loadEngine(bankPath string) (*scorer.Engine, error) {
-	if bankPath == "" {
+	resolved := resolveBankPath(bankPath)
+	if resolved == "" {
 		return scorer.NewEngine(bank.DefaultBank()), nil
 	}
-	rb, err := bank.LoadFromFile(bankPath)
+	rb, err := bank.LoadFromFile(resolved)
 	if err != nil {
-		return nil, fmt.Errorf("load bank %s: %w", bankPath, err)
+		return nil, fmt.Errorf("load bank %s: %w", resolved, err)
 	}
 	return scorer.NewEngine(rb), nil
+}
+
+func resolveBankPath(explicit string) string {
+	if strings.TrimSpace(explicit) != "" {
+		return explicit
+	}
+	if envPath := strings.TrimSpace(os.Getenv("LLMRAY_BANK")); envPath != "" {
+		return envPath
+	}
+	candidates := []string{
+		filepath.Join("data", "bank.v1.json.gz"),
+		filepath.Join("data", "bank.v1.json"),
+	}
+	if exe, err := os.Executable(); err == nil {
+		exeDir := filepath.Dir(exe)
+		candidates = append(candidates,
+			filepath.Join(exeDir, "..", "data", "bank.v1.json.gz"),
+			filepath.Join(exeDir, "..", "data", "bank.v1.json"),
+		)
+	}
+	for _, p := range candidates {
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			return p
+		}
+	}
+	return ""
 }
 
 func cmdProbe(args []string) error {
@@ -170,6 +203,7 @@ func cmdCheck(args []string) error {
 	apiKey := fs.String("key", "", "API Key (默认自动读取 OPENAI_API_KEY / ANTHROPIC_API_KEY / GEMINI_API_KEY)")
 	model := fs.String("model", "", "待测模型名称 (必填)")
 	proto := fs.String("proto", "auto", "协议类型: auto | openai | anthropic | gemini")
+	provider := fs.String("provider", "", "可选：OpenRouter 锁定原厂 Provider（逗号分隔，如 Anthropic,Google，自动禁用 fallback）")
 	shell := fs.String("shell", "stealth", "探针外壳: stealth | json_fixture | config_audit | ts_mock | bare")
 	rounds := fs.Int("rounds", 1, "采样轮数 (设为 >=5 可自动激活混池掺水率 BIC 分解)")
 	canary := fs.Bool("canary", false, "开启明暗双探针反作弊核查 (公开模板 vs 业务伪装探针对比)")
@@ -198,18 +232,20 @@ func cmdCheck(args []string) error {
 	var feats []*extract.ExtractedFeatures
 	var lastMetrics client.CallMetrics
 
+	providerList := parseCSV(*provider)
 	for r := 0; r < *rounds; r++ {
 		p := probe.Generate(probe.ShellKind(*shell), "")
 		fmt.Fprintf(os.Stderr, "[%d/%d] 发送探针 (shell=%s, seed=%s, proto=%s)...\n",
 			r+1, *rounds, p.EffectiveKind, p.Seed, resolvedProto)
 		res, err := client.Call(context.Background(), client.RequestConfig{
-			Protocol:    resolvedProto,
-			BaseURL:     *baseURL,
-			APIKey:      key,
-			Model:       *model,
-			Prompt:      p.Prompt,
-			EnableCache: r > 0,
-			Timeout:     time.Duration(*timeoutSec) * time.Second,
+			Protocol:     resolvedProto,
+			BaseURL:      *baseURL,
+			APIKey:       key,
+			Model:        *model,
+			Prompt:       p.Prompt,
+			ProviderOnly: providerList,
+			EnableCache:  r > 0,
+			Timeout:      time.Duration(*timeoutSec) * time.Second,
 		})
 		if err != nil {
 			return fmt.Errorf("round %d request failed: %w", r+1, err)
@@ -227,12 +263,13 @@ func cmdCheck(args []string) error {
 		pBare := probe.Generate(probe.ShellBare, "")
 		fmt.Fprintf(os.Stderr, "[Canary] 追加发送公开经典对照探针 (seed=%s) 检测网关正则特供...\n", pBare.Seed)
 		resBare, err := client.Call(context.Background(), client.RequestConfig{
-			Protocol: resolvedProto,
-			BaseURL:  *baseURL,
-			APIKey:   key,
-			Model:    *model,
-			Prompt:   pBare.Prompt,
-			Timeout:  time.Duration(*timeoutSec) * time.Second,
+			Protocol:     resolvedProto,
+			BaseURL:      *baseURL,
+			APIKey:       key,
+			Model:        *model,
+			Prompt:       pBare.Prompt,
+			ProviderOnly: providerList,
+			Timeout:      time.Duration(*timeoutSec) * time.Second,
 		})
 		if err != nil {
 			return fmt.Errorf("canary bare probe failed: %w", err)
@@ -258,6 +295,7 @@ func cmdCheck(args []string) error {
 				APIKey:        key,
 				Model:         *model,
 				Prompt:        pLad.Prompt,
+				ProviderOnly:  providerList,
 				ContextTokens: tokTarget,
 				Timeout:       time.Duration(*timeoutSec) * time.Second,
 			})
@@ -435,13 +473,16 @@ func cmdUI(args []string) error {
 
 func cmdCollect(args []string) error {
 	fs := flag.NewFlagSet("collect", flag.ContinueOnError)
-	baseURL := fs.String("base-url", "", "官方 API Base URL")
+	baseURL := fs.String("base-url", "", "官方 API Base URL（也支持 OpenRouter 等聚合端点）")
 	apiKey := fs.String("key", "", "API Key")
 	model := fs.String("model", "", "官方模型 ID (必填)")
 	displayName := fs.String("name", "", "模型展示名称")
 	family := fs.String("family", "unknown", "模型家族标识 (如 claude/gemini/openai/deepseek)")
 	tier := fs.String("tier", "frontier-reasoning", "模型档位 (frontier-reasoning | balanced-pro | fast-lite | open-weights)")
 	proto := fs.String("proto", "auto", "协议: auto | openai | anthropic | gemini")
+	provider := fs.String("provider", "", "可选：OpenRouter 锁定原厂 Provider（逗号分隔，如 Anthropic，自动禁用 fallback）")
+	dateTag := fs.String("date", "", "可选：快照日期标签 (默认当天 YYYY-MM-DD)")
+	source := fs.String("source", "official-api", "样本来源标记")
 	runs := fs.Int("runs", 30, "采集轮数 (建议 >=30 以拟合稳定的保形包络)")
 	outPath := fs.String("out", "", "输出 .jsonl 文件路径 (必填)")
 	if err := fs.Parse(args); err != nil {
@@ -457,11 +498,14 @@ func cmdCollect(args []string) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
 
 	resolvedProto := client.DetectProtocol(*proto, *baseURL, *model)
 	key := resolveKey(*apiKey, resolvedProto)
-	today := time.Now().Format("2006-01-02")
+	providerList := parseCSV(*provider)
+	capturedAt := strings.TrimSpace(*dateTag)
+	if capturedAt == "" {
+		capturedAt = time.Now().Format("2006-01-02")
+	}
 	enc := json.NewEncoder(f)
 
 	okCount := 0
@@ -469,12 +513,13 @@ func cmdCollect(args []string) error {
 		p := probe.Generate(probe.ShellStealth, "")
 		fmt.Fprintf(os.Stderr, "[collect %d/%d] %s (seed=%s)...\n", i+1, *runs, *model, p.Seed)
 		res, err := client.Call(context.Background(), client.RequestConfig{
-			Protocol: resolvedProto,
-			BaseURL:  *baseURL,
-			APIKey:   key,
-			Model:    *model,
-			Prompt:   p.Prompt,
-			Timeout:  120 * time.Second,
+			Protocol:     resolvedProto,
+			BaseURL:      *baseURL,
+			APIKey:       key,
+			Model:        *model,
+			Prompt:       p.Prompt,
+			ProviderOnly: providerList,
+			Timeout:      120 * time.Second,
 		})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "  skip run %d: %v\n", i+1, err)
@@ -490,24 +535,107 @@ func cmdCollect(args []string) error {
 			thinkRatio = float64(res.Metrics.ReasoningToks) / float64(res.Metrics.ReportedOutputToks)
 		}
 		rec := bank.RawSampleRecord{
-			ModelID:     *model,
-			DisplayName: *displayName,
-			Family:      *family,
-			Tier:        *tier,
-			CapturedAt:  today,
-			Source:      "official-api",
-			ShellKind:   string(p.EffectiveKind),
-			TTFTMs:      res.Metrics.TTFTMs,
-			TPS:         res.Metrics.TPS,
-			ThinkRatio:  thinkRatio,
-			Features:    *feat,
+			ModelID:          *model,
+			DisplayName:      *displayName,
+			Family:           *family,
+			Tier:             *tier,
+			CapturedAt:       capturedAt,
+			Source:           *source,
+			UpstreamProvider: res.Metrics.UpstreamProvider,
+			UpstreamModel:    res.Metrics.UpstreamModel,
+			ShellKind:        string(p.EffectiveKind),
+			TTFTMs:           res.Metrics.TTFTMs,
+			TPS:              res.Metrics.TPS,
+			ThinkRatio:       thinkRatio,
+			Features:         *feat,
 		}
 		if err := enc.Encode(rec); err != nil {
+			f.Close()
 			return err
 		}
 		okCount++
 	}
+	f.Close()
 	fmt.Printf("采集完成: 成功写入 %d/%d 条样本至 %s\n", okCount, *runs, *outPath)
+
+	// Automatically audit collected file for hidden A/B rollout bimodality
+	if recs, err := readJSONLFile(*outPath); err == nil && len(recs) >= 8 {
+		pr := bank.AnalyzeBatchPurity(recs)
+		printPurityReport(pr)
+	}
+	return nil
+}
+
+func cmdRecord(args []string) error {
+	fs := flag.NewFlagSet("record", flag.ContinueOnError)
+	inFile := fs.String("in", "", "模型回复文件路径 (留空则从标准输入 stdin 读取)")
+	seed := fs.String("seed", "", "备用种子 (若 JSON 内已含 probe_seed 会自动识别)")
+	model := fs.String("model", "", "模型 ID (必填，例如 gemini-4-neon)")
+	displayName := fs.String("name", "", "模型展示名称 (例如 Gemini 4 Neon)")
+	family := fs.String("family", "unknown", "模型家族标识 (如 gemini/claude/openai)")
+	tier := fs.String("tier", "frontier-reasoning", "模型档位 (frontier-reasoning | balanced-pro | fast-lite | open-weights)")
+	dateTag := fs.String("date", "", "可选：快照日期标签 (默认当天 YYYY-MM-DD)")
+	source := fs.String("source", "manual-session", "样本来源标记 (如 antigravity-session / official-web)")
+	outPath := fs.String("out", "", "追加写入的 .jsonl 文件路径 (必填)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*model) == "" || strings.TrimSpace(*outPath) == "" {
+		return fmt.Errorf("--model 和 --out 均为必填")
+	}
+
+	var rawBytes []byte
+	var err error
+	if *inFile != "" {
+		rawBytes, err = os.ReadFile(*inFile)
+	} else {
+		rawBytes, err = io.ReadAll(os.Stdin)
+	}
+	if err != nil {
+		return err
+	}
+
+	feat, err := extract.Parse(string(rawBytes), *seed)
+	if err != nil {
+		return fmt.Errorf("解析回复失败: %w", err)
+	}
+
+	capturedAt := strings.TrimSpace(*dateTag)
+	if capturedAt == "" {
+		capturedAt = time.Now().Format("2006-01-02")
+	}
+	shellKind := detectShellFromRaw(string(rawBytes))
+	rec := bank.RawSampleRecord{
+		ModelID:     strings.TrimSpace(*model),
+		DisplayName: strings.TrimSpace(*displayName),
+		Family:      strings.TrimSpace(*family),
+		Tier:        strings.TrimSpace(*tier),
+		CapturedAt:  capturedAt,
+		Source:      strings.TrimSpace(*source),
+		ShellKind:   shellKind,
+		Features:    *feat,
+	}
+
+	if err := os.MkdirAll(filepath.Dir(*outPath), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(*outPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return err
+	}
+	if err := json.NewEncoder(f).Encode(rec); err != nil {
+		f.Close()
+		return err
+	}
+	f.Close()
+
+	recs, _ := readJSONLFile(*outPath)
+	fmt.Printf("✔ 已追加 1 条样本至 %s (有效槽位 %d/24, 推理得分 %.0f/100, 当前累计 %d 条)\n",
+		*outPath, feat.Numeric.ValidCount, feat.Effort.TrapScore, len(recs))
+	if len(recs) >= 8 {
+		pr := bank.AnalyzeBatchPurity(recs)
+		printPurityReport(pr)
+	}
 	return nil
 }
 
@@ -515,6 +643,11 @@ func cmdCalibrate(args []string) error {
 	fs := flag.NewFlagSet("calibrate", flag.ContinueOnError)
 	inPath := fs.String("in", "", "输入 .jsonl 文件或包含 .jsonl 的目录 (必填)")
 	outPath := fs.String("out", "data/bank.v1.json.gz", "输出基准库文件路径 (.json 或 .json.gz)")
+	keepSnapshots := fs.Bool("keep-snapshots", true, "按 captured_at 日期分期保留多个历史快照（用于追踪官方静默升级）")
+	mergeDefault := fs.Bool("merge-default", false, "合并进内置默认基准库（仅覆盖实采模型，保留未采模型作为参考）")
+	baseBankPath := fs.String("base-bank", "", "可选：增量合并进指定已有基准库 (.json / .json.gz)")
+	checkPurity := fs.Bool("check-purity", true, "对每个采集批次自动执行灰度双峰纯度检测")
+	splitDir := fs.String("split-dir", "", "可选：若检测到灰度混杂批次，将拆出的两簇样本导出到该目录以便人工审查")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -522,58 +655,297 @@ func cmdCalibrate(args []string) error {
 		return fmt.Errorf("--in 不能为空")
 	}
 
-	var files []string
-	info, err := os.Stat(*inPath)
+	records, err := loadJSONLPath(*inPath)
 	if err != nil {
 		return err
 	}
-	if info.IsDir() {
-		entries, err := os.ReadDir(*inPath)
+
+	var mergeBase *bank.ReferenceBank
+	if *baseBankPath != "" {
+		mergeBase, err = bank.LoadFromFile(*baseBankPath)
 		if err != nil {
-			return err
+			return fmt.Errorf("load --base-bank: %w", err)
 		}
-		for _, e := range entries {
-			if !e.IsDir() && strings.HasSuffix(e.Name(), ".jsonl") {
-				files = append(files, filepath.Join(*inPath, e.Name()))
-			}
-		}
-	} else {
-		files = []string{*inPath}
+	} else if *mergeDefault {
+		mergeBase = bank.DefaultBank()
 	}
 
-	var records []bank.RawSampleRecord
-	for _, fp := range files {
-		fl, err := os.Open(fp)
-		if err != nil {
-			return err
-		}
-		sc := bufio.NewScanner(fl)
-		sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
-		for sc.Scan() {
-			line := strings.TrimSpace(sc.Text())
-			if line == "" {
-				continue
-			}
-			var r bank.RawSampleRecord
-			if err := json.Unmarshal([]byte(line), &r); err == nil {
-				records = append(records, r)
-			}
-		}
-		fl.Close()
-	}
-
-	rb, err := bank.CalibrateFromSamples(records)
+	summary, err := bank.CalibrateFromSamplesWithOptions(records, bank.CalibrateOptions{
+		GroupByDate: *keepSnapshots,
+		MergeWith:   mergeBase,
+		CheckPurity: *checkPurity,
+	})
 	if err != nil {
 		return err
 	}
+
 	if err := os.MkdirAll(filepath.Dir(*outPath), 0o755); err != nil {
 		return err
 	}
-	if err := rb.SaveToFile(*outPath); err != nil {
+	if err := summary.Bank.SaveToFile(*outPath); err != nil {
 		return err
 	}
-	fmt.Printf("标定成功: 共聚合 %d 条样本、%d 个模型，已输出至 %s\n", len(records), len(rb.Models), *outPath)
+	fmt.Printf("标定成功: 共聚合 %d 条样本、更新 %d 个模型 (%d 个快照)，当前库共 %d 个模型 -> %s\n",
+		summary.TotalRecords, summary.ModelsUpdated, summary.SnapshotsBuilt, len(summary.Bank.Models), *outPath)
+
+	for _, pr := range summary.PurityReports {
+		printPurityReport(pr)
+		if pr.MixedDetected && strings.TrimSpace(*splitDir) != "" {
+			if err := exportSplitClusters(records, pr, *splitDir); err != nil {
+				fmt.Fprintf(os.Stderr, "  导出拆簇失败 (%s): %v\n", pr.ModelID, err)
+			}
+		}
+	}
+	for _, dr := range summary.SnapshotDrifts {
+		printDriftReport(dr)
+	}
 	return nil
+}
+
+func cmdDiff(args []string) error {
+	fs := flag.NewFlagSet("diff", flag.ContinueOnError)
+	purityFile := fs.String("purity", "", "对单个 .jsonl 采集批次做内部灰度分流/双峰纯度检测")
+	splitDir := fs.String("split-dir", "", "配合 --purity 使用：若检测到混杂双簇，导出拆簇后的 .jsonl 到该目录")
+	baseFile := fs.String("base", "", "基线期 .jsonl 样本路径 (例如上周采集的 neon.jsonl)")
+	targetFile := fs.String("target", "", "目标期 .jsonl 样本路径 (例如本周采集的 neon.jsonl)")
+	bankPath := fs.String("bank", "", "对比已有基准库内某模型的历史多期快照 (.json / .json.gz)")
+	modelFilter := fs.String("model", "", "配合 --bank 使用：指定要检查漂移时间线的 model_id（留空检查所有多快照模型）")
+	jsonOut := fs.String("json", "", "可选：导出分析报告 JSON 路径")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	// Mode 1: Single-batch A/B rollout purity check
+	if strings.TrimSpace(*purityFile) != "" {
+		recs, err := loadJSONLPath(*purityFile)
+		if err != nil {
+			return err
+		}
+		pr := bank.AnalyzeBatchPurity(recs)
+		printPurityReport(pr)
+		if pr.MixedDetected && strings.TrimSpace(*splitDir) != "" {
+			if err := exportSplitClusters(recs, pr, *splitDir); err != nil {
+				return err
+			}
+		}
+		return writeJSONReport(*jsonOut, pr)
+	}
+
+	// Mode 2: Two-batch JSONL comparison (exact permutation test)
+	if strings.TrimSpace(*baseFile) != "" || strings.TrimSpace(*targetFile) != "" {
+		if strings.TrimSpace(*baseFile) == "" || strings.TrimSpace(*targetFile) == "" {
+			return fmt.Errorf("跨期样本对比需同时指定 --base 和 --target")
+		}
+		baseRecs, err := loadJSONLPath(*baseFile)
+		if err != nil {
+			return err
+		}
+		targetRecs, err := loadJSONLPath(*targetFile)
+		if err != nil {
+			return err
+		}
+		dr := bank.CompareRecordBatches(filepath.Base(*baseFile), baseRecs, filepath.Base(*targetFile), targetRecs)
+		printDriftReport(dr)
+		return writeJSONReport(*jsonOut, dr)
+	}
+
+	// Mode 3: Bank internal snapshot timeline comparison
+	if strings.TrimSpace(*bankPath) != "" {
+		rb, err := bank.LoadFromFile(*bankPath)
+		if err != nil {
+			return err
+		}
+		var reports []bank.DriftReport
+		for _, m := range rb.Models {
+			if *modelFilter != "" && m.ModelID != *modelFilter {
+				continue
+			}
+			if len(m.Snapshots) < 2 {
+				if *modelFilter != "" {
+					fmt.Printf("模型 [%s] 当前仅有 %d 个快照，至少需要 2 个不同时间快照才能做跨期漂移对比。\n", m.ModelID, len(m.Snapshots))
+				}
+				continue
+			}
+			for i := 1; i < len(m.Snapshots); i++ {
+				prev := m.Snapshots[i-1]
+				curr := m.Snapshots[i]
+				dr := bank.CompareSnapshots(
+					fmt.Sprintf("%s@%s", m.ModelID, prev.CapturedAt), &prev,
+					fmt.Sprintf("%s@%s", m.ModelID, curr.CapturedAt), &curr,
+				)
+				printDriftReport(dr)
+				reports = append(reports, dr)
+			}
+		}
+		if len(reports) == 0 && *modelFilter == "" {
+			fmt.Println("基准库内暂无包含多个历史快照的模型；请使用 `llmray calibrate --keep-snapshots` 累积多期采样。")
+		}
+		return writeJSONReport(*jsonOut, reports)
+	}
+
+	return fmt.Errorf("请指定以下任一模式：\n  1) llmray diff --purity <samples.jsonl> [--split-dir <dir>]\n  2) llmray diff --base <old.jsonl> --target <new.jsonl>\n  3) llmray diff --bank <bank.json.gz> [--model <model_id>]")
+}
+
+func loadJSONLPath(inPath string) ([]bank.RawSampleRecord, error) {
+	info, err := os.Stat(inPath)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	if info.IsDir() {
+		entries, err := os.ReadDir(inPath)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".jsonl") {
+				files = append(files, filepath.Join(inPath, e.Name()))
+			}
+		}
+	} else {
+		files = []string{inPath}
+	}
+	var records []bank.RawSampleRecord
+	for _, fp := range files {
+		recs, err := readJSONLFile(fp)
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, recs...)
+	}
+	return records, nil
+}
+
+func readJSONLFile(fp string) ([]bank.RawSampleRecord, error) {
+	fl, err := os.Open(fp)
+	if err != nil {
+		return nil, err
+	}
+	defer fl.Close()
+	var records []bank.RawSampleRecord
+	sc := bufio.NewScanner(fl)
+	sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		var r bank.RawSampleRecord
+		if err := json.Unmarshal([]byte(line), &r); err == nil {
+			records = append(records, r)
+		}
+	}
+	return records, sc.Err()
+}
+
+func printPurityReport(pr bank.PurityReport) {
+	fmt.Println(pr.Summary)
+	if pr.MixedDetected && len(pr.TopDivergent) > 0 {
+		fmt.Println("  两簇最显著分歧特征：")
+		for _, s := range pr.TopDivergent {
+			fmt.Printf("    - %-18s | 簇A: %-22s vs 簇B: %-22s (JSD=%.3f)\n", s.Feature, s.GroupA, s.GroupB, s.Score)
+		}
+	}
+}
+
+func printDriftReport(dr bank.DriftReport) {
+	fmt.Println(dr.Summary)
+	if len(dr.TopShifts) > 0 && dr.Status != "STABLE" {
+		fmt.Println("  变化最显著的行为特征：")
+		for _, s := range dr.TopShifts {
+			fmt.Printf("    - %-18s | 基线: %-22s → 新版: %-22s (Δ=%.3f)\n", s.Feature, s.GroupA, s.GroupB, s.Score)
+		}
+	}
+}
+
+func exportSplitClusters(allRecords []bank.RawSampleRecord, pr bank.PurityReport, splitDir string) error {
+	// Filter to the batch corresponding to pr.ModelID (which may carry "@YYYY-MM-DD")
+	baseID, dateFilter, hasDate := strings.Cut(pr.ModelID, "@")
+	var batch []bank.RawSampleRecord
+	for _, r := range allRecords {
+		if r.ModelID != baseID {
+			continue
+		}
+		if hasDate && r.CapturedAt != dateFilter {
+			continue
+		}
+		batch = append(batch, r)
+	}
+	if len(batch) != pr.SampleCount {
+		batch = allRecords
+	}
+	if err := os.MkdirAll(splitDir, 0o755); err != nil {
+		return err
+	}
+	safeName := strings.NewReplacer("/", "_", "@", "_", " ", "_").Replace(pr.ModelID)
+	pathA := filepath.Join(splitDir, safeName+"__clusterA.jsonl")
+	pathB := filepath.Join(splitDir, safeName+"__clusterB.jsonl")
+	if err := writeSubsetJSONL(pathA, batch, pr.ClusterAIndices); err != nil {
+		return err
+	}
+	if err := writeSubsetJSONL(pathB, batch, pr.ClusterBIndices); err != nil {
+		return err
+	}
+	fmt.Printf("  ✔ 已拆分疑似灰度两簇样本:\n    - 簇A (%d条): %s\n    - 簇B (%d条): %s\n",
+		len(pr.ClusterAIndices), pathA, len(pr.ClusterBIndices), pathB)
+	return nil
+}
+
+func writeSubsetJSONL(path string, batch []bank.RawSampleRecord, indices []int) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	enc := json.NewEncoder(f)
+	for _, idx := range indices {
+		if idx >= 0 && idx < len(batch) {
+			if err := enc.Encode(batch[idx]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func writeJSONReport(path string, v any) error {
+	if strings.TrimSpace(path) == "" {
+		return nil
+	}
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "✔ 已导出 JSON 报告: %s\n", path)
+	return nil
+}
+
+func parseCSV(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if t := strings.TrimSpace(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func detectShellFromRaw(raw string) string {
+	switch {
+	case strings.Contains(raw, `"dataset"`):
+		return string(probe.ShellTSMock)
+	case strings.Contains(raw, `"records"`):
+		return string(probe.ShellConfigAudit)
+	case strings.Contains(raw, `"entries"`):
+		return string(probe.ShellJSONFixture)
+	case strings.Contains(raw, `"items"`):
+		return string(probe.ShellBare)
+	default:
+		return "stealth"
+	}
 }
 
 func writeOutputs(diag *scorer.Diagnosis, meta report.Meta, svgOut, jsonOut string) error {
