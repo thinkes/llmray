@@ -43,7 +43,7 @@ jobs:
             echo "Building llmray-${GOOS}-${GOARCH}${EXT}..."
             CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="-s -w" -o "$STAGE/llmray${EXT}" ./cmd/llmray
 
-            cp README.md README.zh-CN.md LICENSE "$STAGE/"
+            cp README.md README.zh-CN.md CHANGELOG.md LICENSE "$STAGE/"
             if [ -f data/bank.v1.json.gz ]; then
               cp data/bank.v1.json.gz "$STAGE/data/"
               cp data/bank.v1.json.gz "$STAGE/antigravity-plugin/data/"
