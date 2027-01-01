@@ -17,18 +17,162 @@
 
 ---
 
+## What Makes LLMRay Different?
+
+The LLM verification community has produced many inspiring open-source tools and papers (see [Acknowledgments](#acknowledgments--prior-art)). LLMRay is built to complement them with five distinct architectural choices:
+
+| Dimension | Typical Existing Tools | **LLMRay** |
+| :--- | :--- | :--- |
+| **Workflow & Surface** | Standalone CLI scripts or external web dashboards; usually require an API key | **Native In-Chat MCP App (SEP-1865)** + side-pane workbench + CLI + serverless WASM — works directly inside IDE chats even for **subscription-only users with no API key** |
+| **Turns Needed per Check** | Single-token / random-number histogram tools often need **30–100+ API calls** per audit | **1 single turn** packs 5 orthogonal views (24 calibrated entity/numeric slots + 8 Python code micro-decisions + 3 dynamic-seed reasoning traps) — **99.4% family / 82.8% exact Top-1 across 12 real models** |
+| **Anti-Probe Regex Evasion** | Fixed public prompts (`"pick a random number 1-100"`) can be regex-whitelisted by dishonest relays | **Polymorphic stealth shells** (`json_fixture` / `config_audit` / `ts_mock`) + **Canary differential (`--canary`)** catch regex-whitelisting gateways red-handed |
+| **Open-Set & Rollout Awareness** | Closed-set matching forces unknown/upgraded models onto the closest old label; manual baselines risk A/B contamination | **Inductive Conformal Prediction** (`OUT_OF_BANK` drift) + **shell-stratified permutation purity test** (`diff --purity`) + **two-sample energy-distance snapshot diff** (`diff --base --target`) |
+| **Deployment Footprint** | Python / Node.js / Next.js runtimes, embedding models, or databases | **100% pure Go, 0 dependencies** — one ~7.8 MB static binary powers CLI, MCP server, and local web UI (`llmray ui`), plus a static WASM build |
+
+---
+
 ## Core Capabilities
 
 1. **Native In-Chat & Side-Pane MCP App (`llmray mcp` — SEP-1865 + Skill)**  
-   No switching to external websites or copy-pasting prompts: ask your IDE agent to run a self-test and LLMRay renders an **interactive 3-tab diagnostic card directly inside the chat stream** (Attribution & Verdict / Behavioral Fingerprint Profile / 24-Slot Raw Choices), plus a side-pane workbench for auditing external APIs.
+   No switching tabs or copy-pasting prompts: ask your IDE agent to inspect itself and LLMRay renders an **interactive 3-tab diagnostic card right inside the chat stream** (Attribution & Verdict / Behavioral Fingerprint Profile / 24-Slot Raw Choices), plus a side-pane workbench for auditing external APIs.
 2. **Polymorphic Stealth Shells & Anti-Cheat Canary Differential (`--canary`)**  
-   Wraps 24 calibrated numeric/entity micro-slots and Python code micro-decisions inside realistic QA JSON fixtures, config audits, and SDK mock payloads. Comparing a classic bare probe against a camouflaged stealth probe exposes gateway **anti-probe regex whitelists**.
+   Disguises 24 controlled numeric/entity micro-slots and Python code habits inside realistic QA JSON fixtures, config audits, and SDK mocks. Comparing bare vs. stealth replies catches **anti-probe regex whitelists**.
 3. **Decoupled Dual-Axis Scoring: Identity Posterior $P(m \mid x)$ × Dynamic-Seed Effort $E(x)$**  
-   Generates 3 seed-derived, locally verifiable micro-reasoning traps per request (6-step stateful arithmetic + bitwise XOR, 9-number sliding-window conditional sum, and 4-constraint lexical synthesis) graded in `<1 ms` locally — cleanly separating **"wrong model"** from **"real model with throttled `reasoning_effort`"**.
-4. **Inductive Conformal Open-Set Drift $C(x)$, Pool BIC Decomposition & Rollout Purity Audit**  
-   - Flags unknown/unbanked models or silent official updates when a sample breaches the conformal envelope.
-   - Decomposes mixed-model load-balancing pools over multi-round runs (`--rounds 8`) and catches long-context rerouting (`--ladder 4k,32k,64k`).
-   - Built-in **shell-stratified column-permutation purity test** (`llmray diff --purity`) and **two-sample energy-distance drift test** (`llmray diff --base ... --target ...`) catch hidden A/B rollouts (e.g. 70/30 splits) and silent version swaps during baseline collection.
+   Generates 3 seed-derived, locally verifiable micro-reasoning traps per request (6-step stateful arithmetic + bitwise XOR, 9-number sliding-window conditional sum, and 4-constraint lexical synthesis) graded locally in `<1 ms` — separating **"wrong model"** from **"real model with throttled `reasoning_effort`"**.
+4. **Inductive Conformal Drift $C(x)$, Pool BIC Decomposition & Rollout Purity Audit**  
+   - Flags unbanked models or silent official updates when a sample breaches the conformal envelope.
+   - Decomposes mixed-model load-balancing pools (`--rounds 8`), catches long-context rerouting (`--ladder 4k,32k,64k`), and audits `usage.prompt_tokens` billing inflation.
+   - Guards baseline data collection against hidden A/B rollouts (`diff --purity`) and tracks silent week-over-week model swaps (`diff --base --target` / `diff --bank`).
+
+---
+
+## Concrete Usage Guide
+
+### Scenario 1: Self-Check Inside Antigravity / IDE Chat (No API Key Needed)
+
+1. Build and install the native Antigravity plugin:
+   ```bash
+   make install-plugin
+   ```
+   *(If `data/bank.v1.json.gz` exists, it is automatically bundled into the plugin and loaded on startup.)*
+2. Open any new conversation and say:
+   - `"Run LLMRay to inspect your current model's real behavioral fingerprint"` → auto-runs a stealth self-test and renders the **inline interactive 3-tab card**.
+   - `"Open the LLMRay workbench panel"` → opens the side-pane UI where you can trigger self-tests, paste external web replies, or audit third-party APIs.
+
+For **Claude Code / Claude Desktop / Cursor / Codex** (generic MCP clients):
+```bash
+make build
+```
+Register the binary in your client's MCP config:
+```json
+{
+  "mcpServers": {
+    "llmray": {
+      "command": "/absolute/path/to/llmray/bin/llmray",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+---
+
+### Scenario 2: Inspect Any Web Chat (ChatGPT / Claude.ai / Gemini Web)
+
+**Option A — Zero-Dependency Local Web UI (Easiest):**
+```bash
+./bin/llmray ui
+# Open http://127.0.0.1:8787 (100% local, zero data sent anywhere)
+```
+Click **Copy Stealth Probe** → paste into a **brand-new blank web chat** → copy the model's JSON reply back into the UI → view the interactive diagnosis & export an SVG card.
+
+**Option B — Pure CLI Copy-Paste:**
+```bash
+# 1. Generate a stealth probe and copy it to macOS clipboard
+./bin/llmray probe --shell stealth | pbcopy
+
+# 2. Paste into a fresh web chat, copy the model's JSON reply, then evaluate locally:
+pbpaste | ./bin/llmray paste --claimed "Claude Opus 4.6" --svg report.svg
+```
+
+---
+
+### Scenario 3: Audit a Third-Party API / Relay Before Topping Up
+
+```bash
+# Quick anti-cheat check (bare probe vs. camouflaged business probe)
+./bin/llmray check \
+  --base-url https://relay.example.com/v1 \
+  --key "$API_KEY" \
+  --model claude-opus-4-6 \
+  --canary \
+  --svg canary_report.svg
+
+# Full deep audit: 8-round mixed-pool BIC decomposition + 4k/32k/64k long-context ladder + billing inflation check
+./bin/llmray check \
+  --base-url https://relay.example.com/v1 \
+  --key "$API_KEY" \
+  --model claude-opus-4-6 \
+  --rounds 8 \
+  --ladder 4k,32k,64k \
+  --svg full_audit.svg \
+  --json full_audit.json
+```
+
+If auditing through **OpenRouter**, you can pin a specific upstream provider to verify its behavior directly:
+```bash
+./bin/llmray check \
+  --base-url https://openrouter.ai/api/v1 \
+  --key "$OPENROUTER_API_KEY" \
+  --provider Anthropic \
+  --model anthropic/claude-opus-4.6
+```
+
+---
+
+### Scenario 4: Track Silent Official Upgrades & Catch A/B Rollouts
+
+```bash
+# 1. Collect official baseline samples (auto-runs A/B rollout purity test at the end)
+./bin/llmray collect \
+  --proto openai --base-url https://openrouter.ai/api/v1 \
+  --key "$OPENROUTER_API_KEY" --provider Anthropic \
+  --model anthropic/claude-opus-4.6 --name "Claude Opus 4.6" \
+  --family claude --tier frontier-reasoning \
+  --runs 30 --out data/snapshots/claude-opus-4-6.jsonl
+
+# 2. Or record replies from a subscription/web model without an API key (always use a fresh chat per run!)
+pbpaste | ./bin/llmray record \
+  --model gemini-4-neon --name "Gemini 4 Neon" \
+  --family gemini --tier frontier-reasoning \
+  --source official-web --out data/snapshots/gemini-4-neon.jsonl
+
+# 3. Check whether a single batch is contaminated by an A/B rollout (e.g. 70/30 split) and split clusters if detected
+./bin/llmray diff --purity data/snapshots/gemini-4-neon.jsonl --split-dir data/split_review
+
+# 4. Compare Week 1 vs. Week 2 batches (exact two-sample permutation test) to catch silent backend swaps
+./bin/llmray diff --base data/snapshots/neon-w1.jsonl --target data/snapshots/neon-w2.jsonl
+
+# 5. Calibrate a portable bank (keeps chronological snapshots + merges with default placeholders)
+./bin/llmray calibrate \
+  --in data/snapshots/ \
+  --out data/bank.v1.json.gz \
+  --keep-snapshots --merge-default --split-dir data/split_review
+
+# 6. Inspect drift across historical snapshots stored inside a bank
+./bin/llmray diff --bank data/bank.v1.json.gz --model gemini-4-neon
+```
+
+> Once `data/bank.v1.json.gz` exists, both the CLI and MCP server auto-discover and load it by default (override anytime with `--bank <path>` or `LLMRAY_BANK`).
+
+---
+
+### Scenario 5: Build the Serverless Static WebAssembly Page
+
+```bash
+make wasm
+# Outputs dist/web/index.html, dist/web/llmray.wasm, dist/web/wasm_exec.js — host on any static CDN / GitHub Pages
+```
 
 ---
 
@@ -61,95 +205,24 @@ The bundled reference bank ([`data/bank.v1.json.gz`](./data/bank.v1.json.gz)) cu
 
 ---
 
-## Quick Start
-
-### 1. Install as a Native Antigravity Plugin (One Command)
-
-```bash
-make install-plugin
-```
-
-Then start any new chat and ask:
-> `Run LLMRay to inspect your current model's real behavioral fingerprint`
-
-*(If `data/bank.v1.json.gz` is present, `make install-plugin` automatically bundles it into the plugin and `llmray` auto-discovers it.)*
-
-### 2. Connect to Claude Code / Claude Desktop / Cursor / Codex (Generic MCP)
-
-```bash
-make build
-```
-
-Add to your client's MCP configuration (pointing to the built `bin/llmray`):
-
-```json
-{
-  "mcpServers": {
-    "llmray": {
-      "command": "/path/to/llmray",
-      "args": ["mcp"]
-    }
-  }
-}
-```
-
-### 3. CLI Deep Audit for External APIs & Relays
-
-```bash
-# Bare vs. stealth canary differential (catch regex probe whitelists)
-./bin/llmray check --base-url https://api.example.com/v1 --key "$API_KEY" \
-  --model claude-opus-4-6 --canary --svg canary_report.svg
-
-# 8-round mixed-pool BIC decomposition + 4k/32k/64k stepped context ladder + token billing audit
-./bin/llmray check --base-url https://api.example.com/v1 --key "$API_KEY" \
-  --model claude-opus-4-6 --rounds 8 --ladder 4k,32k,64k --svg full_audit.svg
-```
-
-### 4. Local Web Workbench & Serverless WASM
-
-```bash
-# Local zero-dependency web workbench (100% local, zero data leaves your machine)
-./bin/llmray ui
-
-# Build standalone static WebAssembly bundle into dist/web/
-make wasm
-```
-
-### 5. Collecting Official Snapshots, Purity Checks & Drift Monitoring
-
-```bash
-# 1) Official API or OpenRouter pinned to first-party provider (auto-runs purity audit when finished)
-./bin/llmray collect --proto openai --base-url https://openrouter.ai/api/v1 \
-  --key "$OPENROUTER_API_KEY" --provider Anthropic \
-  --model anthropic/claude-opus-4.6 --name "Claude Opus 4.6" \
-  --family claude --tier frontier-reasoning \
-  --runs 30 --out data/snapshots/claude-opus-4-6.jsonl
-
-# 2) Record an offline/subscription reply (e.g. web chat or IDE session, fresh chat per sample!)
-pbpaste | ./bin/llmray record --model claude-opus-4-6 --name "Claude Opus 4.6" \
-  --family claude --tier frontier-reasoning --source official-web \
-  --out data/snapshots/claude-opus-4-6.jsonl
-
-# 3) Calibrate bank: retain dated snapshots + merge into default bank + export split clusters if mixed
-./bin/llmray calibrate --in data/snapshots/ --out data/bank.v1.json.gz \
-  --keep-snapshots --merge-default --split-dir data/split_review
-
-# 4) Audit a single batch for hidden A/B rollouts, or diff two periods / bank history for silent upgrades
-./bin/llmray diff --purity data/snapshots/gemini-4-neon.jsonl --split-dir data/split_review
-./bin/llmray diff --base data/snapshots/neon-w1.jsonl --target data/snapshots/neon-w2.jsonl
-./bin/llmray diff --bank data/bank.v1.json.gz --model gemini-4-neon
-```
-
-> Once `data/bank.v1.json.gz` exists, both the CLI and MCP server auto-load it by default (override anytime via `--bank` or `LLMRAY_BANK`).
-
----
-
 ## Contributing Official Model Snapshots
 
 PRs adding clean, official-provider snapshots (especially for **Claude 4.x**, **DeepSeek**, **Qwen**, **GLM**, and newly launched frontier models) are warmly welcome:
 1. Always collect from an **official first-party endpoint** (or OpenRouter with `--provider <OfficialVendor>` and `allow_fallbacks: false`), never through third-party relays.
 2. Collect **15–40 stateless, zero-history runs** per model at default temperature.
 3. Run `./bin/llmray diff --purity <file.jsonl>` to confirm the batch is uncontaminated before opening a PR.
+
+---
+
+## Acknowledgments & Prior Art
+
+LLMRay stands on the shoulders of awesome academic research and open-source work in LLM behavioral fingerprinting, relay verification, and agent UI protocols. Huge thanks to the authors and maintainers of:
+
+- **[LLMmap](https://github.com/pasquini-dario/LLMmap)** (`pasquini-dario`) — foundational research on active black-box LLM fingerprinting across unknown prompts and wrappers.
+- **One Token Is Enough / PAMELA** (*arXiv:2607.10252*) and its open-source implementations — **[OneTokenIsEnough](https://github.com/PhaerisWakfu/OneTokenIsEnough)** (`PhaerisWakfu`), **[llm-fingerprint-detector](https://github.com/ToseaAI/llm-fingerprint-detector)** (`ToseaAI`), **[recognize-LLM-by-fingerprint](https://github.com/dglory/recognize-LLM-by-fingerprint)** (`dglory`), and **[ai-model-fingerprint](https://github.com/qqqqqf-q/ai-model-fingerprint)** (`qqqqqf-q`) — for proving how remarkably stable and discriminative single-token & numeric-bias distributions are across LLMs.
+- **[ccfingerprint](https://github.com/HoneyMeta/ccfingerprint)** (`HoneyMeta`) — for pioneering practical capability probes, seeded anti-memorization IQ downgrade checks, and developer-friendly verification workflows.
+- **[veridrop](https://github.com/canarybyte/veridrop)** (`canarybyte`), **[llm-relay-verifier](https://github.com/jimmyallinai/llm-relay-verifier)** (`jimmyallinai`), **[verityprobe](https://github.com/wans10/verityprobe)** (`wans10`), **[llm-verify](https://github.com/mintesnot-teshome/llm-verify)** (`mintesnot-teshome`), and **[fpverify](https://github.com/Mohamed7415/fpverify)** (`Mohamed7415`) — for advancing relay protocol auditing, token-billing reconciliation, and behavioral verification across the community.
+- **[Model Context Protocol & MCP Apps (SEP-1865)](https://github.com/modelcontextprotocol/ext-apps)** — for making rich, sandboxed interactive diagnostic cards natively possible inside IDE chats.
 
 ---
 
