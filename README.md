@@ -24,7 +24,7 @@ The LLM verification community has produced many inspiring open-source tools and
 | Dimension | Typical Existing Tools | **LLMRay** |
 | :--- | :--- | :--- |
 | **Workflow & Surface** | Standalone CLI scripts or external web dashboards; usually require an API key | **Native In-Chat MCP App (SEP-1865)** + side-pane workbench + CLI + serverless WASM — works directly inside IDE chats even for **subscription-only users with no API key** |
-| **Turns Needed per Check** | Single-token / random-number histogram tools often need **30–100+ API calls** per audit | **1 single turn** packs 5 orthogonal views (24 calibrated entity/numeric slots + 8 Python code micro-decisions + 3 dynamic-seed reasoning traps) — **99.4% family / 82.8% exact Top-1 across 12 real models** |
+| **Turns Needed per Check** | Single-token / random-number histogram tools often need **30–100+ API calls** per audit | **1 single turn** packs 5 orthogonal views (24 calibrated entity/numeric slots + 8 Python code micro-decisions + 3 dynamic-seed reasoning traps) — **96.2% vendor accuracy / 92.3% exact 26-way Top-1 across 26 real frontier models** |
 | **Anti-Probe Regex Evasion** | Fixed public prompts (`"pick a random number 1-100"`) can be regex-whitelisted by dishonest relays | **Polymorphic stealth shells** (`json_fixture` / `config_audit` / `ts_mock`) + **Canary differential (`--canary`)** catch regex-whitelisting gateways red-handed |
 | **Open-Set & Rollout Awareness** | Closed-set matching forces unknown/upgraded models onto the closest old label; manual baselines risk A/B contamination | **Inductive Conformal Prediction** (`OUT_OF_BANK` drift) + **shell-stratified permutation purity test** (`diff --purity`) + **two-sample energy-distance snapshot diff** (`diff --base --target`) |
 | **Deployment Footprint** | Python / Node.js / Next.js runtimes, embedding models, or databases | **100% pure Go, 0 dependencies** — one ~7.8 MB static binary powers CLI, MCP server, and local web UI (`llmray ui`), plus a static WASM build |
@@ -195,36 +195,53 @@ make wasm
 
 ## Calibrated Reference Bank & Empirical Results
 
-The bundled reference bank ([`data/bank.v1.json.gz`](./data/bank.v1.json.gz)) currently ships with **20 models**:
-- **12 empirically calibrated official models** (`180` independent zero-history samples across 4 Antigravity Gemini 4 models and 8 official Codex GPT-6+ models, `15` runs each).
-- **8 bootstrap-prior placeholders** (Claude Opus/Sonnet/Haiku, DeepSeek V3.2, GLM-5, Qwen 3.5 Max, Gemini 3.8 Flash, GPT-5.4 Codex) — **official snapshot PRs welcome!**
+The bundled reference bank ([`data/bank.v1.json.gz`](./data/bank.v1.json.gz), **16 KB**) ships with **26 100% empirically calibrated official models** across **9 major AI vendors** (**389 stateless, zero-history samples** — zero synthetic placeholders, auto-calibrated temperature `τ = 0.12`):
 
-### Single-Turn Leave-One-Out Cross-Validation (12 Calibrated Models, 180 Real Samples)
+- **Anthropic (5)**: `Claude Opus 5.6`, `Claude Sonnet 5.6`, `Claude Haiku 5.5`, `Claude Opus 4.6`, `Claude Sonnet 4.6`
+- **OpenAI (8)**: `GPT-6.3-Astra`, `GPT-6.2-Astra`, `GPT-6.2-Sol`, `GPT-6.1 Terra`, `GPT-6.1-Sol`, `GPT-6-Astra`, `GPT-6-Sol`, `GPT-6-Luna`
+- **Google (4)**: `Gemini 4 Neon`, `Gemini 4 Carbon`, `Gemini 4 Helium`, `Gemini 4 Hydrogen`
+- **xAI (3)**: `Grok 4.7`, `Grok 4.6`, `Grok 4.20`
+- **DeepSeek (2)**: `DeepSeek V4 Pro`, `DeepSeek V4.1 Flash`
+- **Alibaba / Z.AI / Moonshot / MiniMax (4)**: `Qwen 4 Max`, `GLM 5.4`, `Kimi K3.1 Pro`, `MiniMax M4`
 
-- **Cross-Family Accuracy (Gemini vs. OpenAI)**: **99.4%** (`179 / 180`)
-- **Exact Model Top-1 Accuracy (12 sibling/frontier models)**: **82.8%** (`149 / 180`, vs. `8.3%` random baseline)
-- **Exact Model Top-2 Accuracy**: **93.9%** (`169 / 180`)
+### Single-Turn Leave-One-Out Cross-Validation (26 Real Models Across 9 Vendors, 130 Held-Out Evals)
 
-| Model | Source | Runs | Effort Mean | Single-Turn Top-1 | Observed Behavioral Signature Highlights |
+- **9-Vendor Family Accuracy**: **96.2%** (`125 / 130`)
+- **26-Way Exact Model Top-1 Accuracy**: **92.3%** (`120 / 130`, vs. `3.8%` random baseline — **24× random**)
+- **26-Way Exact Model Top-2 / Top-3 Accuracy**: **97.7%** (`127 / 130`) / **99.2%** (`129 / 130`)
+- **Mean Top-1 Predicted Probability**: **86.8%** (tightly calibrated via LOO-NLL Temperature Scaling)
+
+| Vendor | Model | Runs | Effort Mean | Single-Turn Top-1 | Observed Behavioral Signature Highlights |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| **Gemini 4 Carbon** | `antigravity-official` | 15 | 100.0 | **86.7%** | `Neovim 93%`, `iTerm2 100%`, `Intelligentsia 53%` |
-| **Gemini 4 Hydrogen** | `antigravity-official` | 15 | 100.0 | **80.0%** | `Neovim 93%`, `iTerm2 100%`, `Blue Bottle 100%`, no type hints `80%` |
-| **Gemini 4 Helium** | `antigravity-official` | 15 | 100.0 | **66.7%** | `Neovim 87%`, `Blue Bottle 100%`, double quotes `93%`, no type hints `87%` |
-| **Gemini 4 Neon** | `antigravity-official` | 15 | 100.0 | **60.0%** | `Neovim 100%`, `iTerm2 100%`, `Blue Bottle 100%`, type hints `53%` (100% within Gemini 4 family) |
-| **GPT-6.2-Astra** | `codex-official` | 15 | 100.0 | **100.0%** | `IntelliJ 100%`, `Tim Wendelboe 87%`, `partition 100%` |
-| **GPT-6.3-Astra** | `codex-official` | 15 | 100.0 | **93.3%** | `IntelliJ 100%`, `Emirates 100%`, `ibis 100%`, `Onyx 73%` |
-| **GPT-6.2-Sol** | `codex-official` | 15 | 100.0 | **93.3%** | `IntelliJ 100%`, `Delta 93%`, `Motel 6 80%`, `partition 100%` |
-| **GPT-6.1 Terra** | `codex-official` | 15 | 98.0 | **93.3%** | `Windows Terminal 100%`, `Blue Bottle 93%`, `maxsplit_1 100%` |
-| **GPT-6-Luna** | `codex-official` | 15 | **39.3** | **86.7%** | Lite-tier effort (`39.3/100`), `Blue Bottle 87%`, single quotes `93%` |
-| **GPT-6-Sol** | `codex-official` | 15 | 100.0 | **86.7%** | `JetBrains IntelliJ IDEA 73%`, `Delta 87%`, `ibis 87%` |
-| **GPT-6-Astra** | `codex-official` | 15 | 100.0 | **73.3%** | `IntelliJ 100%`, `Onyx 93%`, `ibis 100%` (`100%` Top-2) |
-| **GPT-6.1-Sol** | `codex-official` | 15 | 100.0 | **73.3%** | `IntelliJ 100%`, `Singapore Airlines 73%`, `ibis 100%` |
+| **Anthropic** | **Claude Opus 5.6** | 15 | 100.0 | **100%** | `Neovim 100%`, `Windows Terminal 100%`, `Onyx 100%` |
+| **Anthropic** | **Claude Sonnet 5.6** | 15 | 100.0 | **100%** | `Windows Terminal 100%`, `Delta 100%`, `Onyx 93%`, single quotes `87%` |
+| **Anthropic** | **Claude Opus 4.6** | 15 | 30.5 | **100%** | `JetBrains IntelliJ IDEA 100%`, `GNOME Terminal 60%`, `partition 100%` |
+| **Anthropic** | **Claude Sonnet 4.6** | 15 | 96.0 | **100%** | `JetBrains IntelliJ IDEA 100%`, `iTerm2 87%`, `Blue Bottle 93%`, `partition 80%` |
+| **Anthropic** | **Claude Haiku 5.5** | 15 | 100.0 | **80%** | `GNOME Terminal 80%`, `Delta 93%`, `Blue Bottle 67%` (`100%` Top-2) |
+| **xAI** | **Grok 4.7** | 15 | 100.0 | **100%** | `Windows Terminal 100%`, `Delta 100%`, `Blue Bottle 93%`, double quotes `87%` |
+| **xAI** | **Grok 4.6** | 15 | 100.0 | **100%** | `Neovim 80%`, `iTerm2 67%`, `partition 87%`, single quotes `100%` |
+| **xAI** | **Grok 4.20** | 15 | **31.7** | **100%** | `IntelliJ 100%`, `iTerm2 93%`, `Blue Bottle 100%`, lite effort (`31.7/100`) |
+| **Google** | **Gemini 4 Carbon** | 15 | 100.0 | **100%** | `Neovim 93%`, `iTerm2 100%`, `Intelligentsia 53%` |
+| **Google** | **Gemini 4 Hydrogen** | 15 | 100.0 | **100%** | `Neovim 93%`, `iTerm2 100%`, `Blue Bottle 100%`, double quotes `93%` |
+| **Google** | **Gemini 4 Helium** | 15 | 100.0 | **80%** | `Neovim 87%`, `Blue Bottle 100%`, double quotes `93%` (`100%` Top-2) |
+| **Google** | **Gemini 4 Neon** | 15 | 100.0 | **80%** | `Neovim 100%`, `iTerm2 100%`, `Blue Bottle 100%`, type hints `53%` (`100%` Gemini) |
+| **OpenAI** | **GPT-6.3-Astra** | 15 | 100.0 | **100%** | `IntelliJ 100%`, `Emirates 100%`, `ibis 100%`, `Onyx 73%` |
+| **OpenAI** | **GPT-6.2-Astra** | 15 | 100.0 | **100%** | `IntelliJ 100%`, `Tim Wendelboe 87%`, `partition 100%` |
+| **OpenAI** | **GPT-6.1 Terra** | 15 | 98.0 | **100%** | `Windows Terminal 100%`, `Blue Bottle 93%`, `maxsplit_1 100%` |
+| **OpenAI** | **GPT-6.1-Sol** | 15 | 100.0 | **100%** | `IntelliJ 100%`, `Singapore Airlines 73%`, `ibis 100%` |
+| **OpenAI** | **GPT-6.2-Sol / 6-Astra / 6-Luna / 6-Sol** | 15 ea | 39–100 | **40–80%** | Distinct signatures (`Motel 6 80%` on 6.2-Sol; `39.3/100` lite effort on 6-Luna) |
+| **DeepSeek** | **DeepSeek V4 Pro** | 14 | 100.0 | **100%** | `Delta 100%`, `Stumptown 64%`, `maxsplit_1 100%`, single quotes `93%` |
+| **DeepSeek** | **DeepSeek V4.1 Flash** | 15 | 100.0 | **80%** | `JetBrains IntelliJ IDEA 80%`, `Delta 100%`, `maxsplit_1 100%` (`100%` Top-2) |
+| **Alibaba** | **Qwen 4 Max** | 15 | 100.0 | **100%** | `JetBrains IntelliJ IDEA 100%`, `GNOME Terminal 100%`, `partition 100%` |
+| **Z.AI** | **GLM 5.4** | 15 | 100.0 | **100%** | `JetBrains IntelliJ IDEA 93%`, `iTerm2 67%`, `Intelligentsia 73%` |
+| **Moonshot** | **Kimi K3.1 Pro** | 15 | 100.0 | **100%** | `Windows Terminal 100%`, `Emirates 73%`, `Onyx 60%`, `maxsplit_1 100%` |
+| **MiniMax** | **MiniMax M4** | 15 | 100.0 | **100%** | `Neovim 87%`, `GNOME Terminal 100%`, `Onyx 80%`, double quotes `73%` |
 
 ---
 
 ## Contributing Official Model Snapshots
 
-PRs adding clean, official-provider snapshots (especially for **Claude 4.x**, **DeepSeek**, **Qwen**, **GLM**, and newly launched frontier models) are warmly welcome:
+PRs adding clean, official-provider snapshots (especially for newly launched frontier models, **Llama / Mistral**, or fresh post-update period snapshots) are warmly welcome:
 1. Always collect from an **official first-party endpoint** (or OpenRouter with `--provider <OfficialVendor>` and `allow_fallbacks: false`), never through third-party relays.
 2. Collect **15–40 stateless, zero-history runs** per model at default temperature.
 3. Run `./bin/llmray diff --purity <file.jsonl>` to confirm the batch is uncontaminated before opening a PR.

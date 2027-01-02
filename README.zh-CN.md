@@ -24,7 +24,7 @@
 | 维度 | 常见同类开源方案 | **LLMRay** |
 | :--- | :--- | :--- |
 | **交互形态与适用人群** | 以命令行脚本或独立 Web 控制台为主，通常强依赖 API Key | **原生对话内嵌 MCP App（SEP-1865）** + 侧边栏工作台 + CLI + 零后端 WASM —— **没有 API Key 的纯会员/IDE 用户**在聊天框里一句话就能当场出交互式听诊卡 |
-| **单次验真成本与轮数** | 单 Token / 随机数直方图法往往需要连续发 **30–100+ 次请求** 才能攒出分布 | **单轮 1 次提问**浓缩 5 个正交视角（24 个实体/数值微槽位 + 8 项 Python 代码微习惯 + 3 道动态种子推理题）—— **12 个实测真实模型单轮家族准确率 99.4%、精确 Top-1 82.8%** |
+| **单次验真成本与轮数** | 单 Token / 随机数直方图法往往需要连续发 **30–100+ 次请求** 才能攒出分布 | **单轮 1 次提问**浓缩 5 个正交视角（24 个实体/数值微槽位 + 8 项 Python 代码微习惯 + 3 道动态种子推理题）—— **9 大厂商 26 款全实测模型单轮家族准确率 96.2%、26 选 1 精确 Top-1 92.3%** |
 | **反中转站正则白名单** | 固定公开探针句式（如“随便说一个 1–100 的数”）容易被无良网关写正则特供过检 | **多态业务伪装外壳**（`json_fixture` / `config_audit` / `ts_mock`）+ **明暗双探针对照（`--canary`）**，直接实锤探针白名单作弊 |
 | **开集漂移与灰度防污** | 闭集分类遇到新模型/静默升级容易强行归到旧标签；自采基准容易混入 A/B 灰度 | **归纳保形预测**（开集 `OUT_OF_BANK` 漂移雷达）+ **按外壳分层列置换纯度检验**（`diff --purity` 抓 70/30 灰度分流）+ **两样本能量距离跨期对比**（`diff --base --target` 抓静默切版） |
 | **部署与运行依赖** | 常依赖 Python 环境、Embedding 模型、Node.js/Next.js 服务或数据库 | **100% 纯 Go、零外部依赖**：单个 ~7.8 MB 二进制同时提供 CLI、MCP 服务与本地 Web UI（`llmray ui`），并可一键编译静态 WASM 页面 |
@@ -195,36 +195,53 @@ make wasm
 
 ## 内置实测基准库与验证成绩
 
-仓库内置基准库（[`data/bank.v1.json.gz`](./data/bank.v1.json.gz)）目前包含 **20 个模型**：
-- **12 款已完成真实官方采集标定**（4 款 Antigravity Gemini 4 + 8 款 Codex 官方 GPT-6+，每款 15 条零上下文独立样本，共 180 条）；
-- **8 款默认先验占位**（Claude Opus/Sonnet/Haiku、DeepSeek V3.2、GLM-5、Qwen 3.5 Max、Gemini 3.8 Flash、GPT-5.4 Codex）——**欢迎社区提交官方实采快照 PR 补全！**
+仓库内置基准库（[`data/bank.v1.json.gz`](./data/bank.v1.json.gz)，仅 **16 KB**）已全部升级为 **26 款 100% 官方真实采集标定模型**（横跨 **9 大主流厂商**，共 **389 条零上下文独立样本**，零手写假先验，LOO-NLL 自动校准温度 `τ = 0.12`）：
 
-### 12 款实测模型单轮留一交叉验证（LOO-CV，180 条真实样本）
+- **Anthropic (5 款)**：`Claude Opus 5.6`、`Claude Sonnet 5.6`、`Claude Haiku 5.5`、`Claude Opus 4.6`、`Claude Sonnet 4.6`
+- **OpenAI (8 款)**：`GPT-6.3-Astra`、`GPT-6.2-Astra`、`GPT-6.2-Sol`、`GPT-6.1 Terra`、`GPT-6.1-Sol`、`GPT-6-Astra`、`GPT-6-Sol`、`GPT-6-Luna`
+- **Google (4 款)**：`Gemini 4 Neon`、`Gemini 4 Carbon`、`Gemini 4 Helium`、`Gemini 4 Hydrogen`
+- **xAI (3 款)**：`Grok 4.7`、`Grok 4.6`、`Grok 4.20`
+- **DeepSeek (2 款)**：`DeepSeek V4 Pro`、`DeepSeek V4.1 Flash`
+- **国产四强 (4 款)**：`Qwen 4 Max`、`GLM 5.4`、`Kimi K3.1 Pro`、`MiniMax M4`
 
-- **跨家族识别率（Gemini vs OpenAI）**：**99.4%**（`179 / 180`）
-- **12 款同代/近亲型号精确 Top-1 准确率**：**82.8%**（`149 / 180`，随机基线仅 `8.3%`）
-- **精确 Top-2 准确率**：**93.9%**（`169 / 180`）
+### 26 款全实测模型单轮留一交叉验证（LOO-CV，9 厂商 130 次独立留一评估）
 
-| 模型 | 采样来源 | 样本数 | 推理均值 | 单轮 Top-1 | 代表性实测指纹特征 |
+- **9 大厂商跨家族识别率**：**96.2%**（`125 / 130`）
+- **26 选 1 精确型号单轮 Top-1 准确率**：**92.3%**（`120 / 130`，随机瞎猜仅 `3.8%`）
+- **精确 Top-2 / Top-3 准确率**：**97.7%**（`127 / 130`） / **99.2%**（`129 / 130`）
+- **Top-1 平均预测概率**：**86.8%**（与真实准确率高度吻合，拒绝虚高或偏平）
+
+| 厂商 | 模型 | 样本数 | 动脑均值 | 单轮 Top-1 | 代表性实测指纹特征 |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| **Gemini 4 Carbon** | `antigravity-official` | 15 | 100.0 | **86.7%** | `Neovim 93%` / `iTerm2 100%` / `Intelligentsia 53%` |
-| **Gemini 4 Hydrogen** | `antigravity-official` | 15 | 100.0 | **80.0%** | `Neovim 93%` / `iTerm2 100%` / `Blue Bottle 100%` / 无类型注解 `80%` |
-| **Gemini 4 Helium** | `antigravity-official` | 15 | 100.0 | **66.7%** | `Neovim 87%` / `Blue Bottle 100%` / 双引号 `93%` / 无类型注解 `87%` |
-| **Gemini 4 Neon** | `antigravity-official` | 15 | 100.0 | **60.0%** | `Neovim 100%` / `iTerm2 100%` / `Blue Bottle 100%` / 带类型注解 `53%`（100% 落于 Gemini 4 家族内） |
-| **GPT-6.2-Astra** | `codex-official` | 15 | 100.0 | **100.0%** | `IntelliJ 100%` / `Tim Wendelboe 87%` / `partition 100%` |
-| **GPT-6.3-Astra** | `codex-official` | 15 | 100.0 | **93.3%** | `IntelliJ 100%` / `Emirates 100%` / `ibis 100%` / `Onyx 73%` |
-| **GPT-6.2-Sol** | `codex-official` | 15 | 100.0 | **93.3%** | `IntelliJ 100%` / `Delta 93%` / `Motel 6 80%` / `partition 100%` |
-| **GPT-6.1 Terra** | `codex-official` | 15 | 98.0 | **93.3%** | `Windows Terminal 100%` / `Blue Bottle 93%` / `maxsplit_1 100%` |
-| **GPT-6-Luna** | `codex-official` | 15 | **39.3** | **86.7%** | 轻量档推理出力（`39.3/100` 一眼识破）/ `Blue Bottle 87%` / 单引号 `93%` |
-| **GPT-6-Sol** | `codex-official` | 15 | 100.0 | **86.7%** | `JetBrains IntelliJ IDEA 73%` / `Delta 87%` / `ibis 87%` |
-| **GPT-6-Astra** | `codex-official` | 15 | 100.0 | **73.3%** | `IntelliJ 100%` / `Onyx 93%` / `ibis 100%`（Top-2 为 `100%`） |
-| **GPT-6.1-Sol** | `codex-official` | 15 | 100.0 | **73.3%** | `IntelliJ 100%` / `Singapore Airlines 73%` / `ibis 100%` |
+| **Anthropic** | **Claude Opus 5.6** | 15 | 100.0 | **100%** | `Neovim 100%` / `Windows Terminal 100%` / `Onyx 100%` |
+| **Anthropic** | **Claude Sonnet 5.6** | 15 | 100.0 | **100%** | `Windows Terminal 100%` / `Delta 100%` / `Onyx 93%` / 单引号 `87%` |
+| **Anthropic** | **Claude Opus 4.6** | 15 | 30.5 | **100%** | `JetBrains IntelliJ IDEA 100%` / `GNOME Terminal 60%` / `partition 100%` |
+| **Anthropic** | **Claude Sonnet 4.6** | 15 | 96.0 | **100%** | `JetBrains IntelliJ IDEA 100%` / `iTerm2 87%` / `Blue Bottle 93%` / `partition 80%` |
+| **Anthropic** | **Claude Haiku 5.5** | 15 | 100.0 | **80%** | `GNOME Terminal 80%` / `Delta 93%` / `Blue Bottle 67%`（Top-2 `100%`） |
+| **xAI** | **Grok 4.7** | 15 | 100.0 | **100%** | `Windows Terminal 100%` / `Delta 100%` / `Blue Bottle 93%` / 双引号 `87%` |
+| **xAI** | **Grok 4.6** | 15 | 100.0 | **100%** | `Neovim 80%` / `iTerm2 67%` / `partition 87%` / 单引号 `100%` |
+| **xAI** | **Grok 4.20** | 15 | **31.7** | **100%** | `IntelliJ 100%` / `iTerm2 93%` / `Blue Bottle 100%` / 轻量动脑分 `31.7` |
+| **Google** | **Gemini 4 Carbon** | 15 | 100.0 | **100%** | `Neovim 93%` / `iTerm2 100%` / `Intelligentsia 53%` |
+| **Google** | **Gemini 4 Hydrogen** | 15 | 100.0 | **100%** | `Neovim 93%` / `iTerm2 100%` / `Blue Bottle 100%` / 双引号 `93%` |
+| **Google** | **Gemini 4 Helium** | 15 | 100.0 | **80%** | `Neovim 87%` / `Blue Bottle 100%` / 双引号 `93%`（Top-2 `100%`） |
+| **Google** | **Gemini 4 Neon** | 15 | 100.0 | **80%** | `Neovim 100%` / `iTerm2 100%` / `Blue Bottle 100%` / 类型标注 `53%`（Gemini 家族 `100%`） |
+| **OpenAI** | **GPT-6.3-Astra** | 15 | 100.0 | **100%** | `IntelliJ 100%` / `Emirates 100%` / `ibis 100%` / `Onyx 73%` |
+| **OpenAI** | **GPT-6.2-Astra** | 15 | 100.0 | **100%** | `IntelliJ 100%` / `Tim Wendelboe 87%` / `partition 100%` |
+| **OpenAI** | **GPT-6.1 Terra** | 15 | 98.0 | **100%** | `Windows Terminal 100%` / `Blue Bottle 93%` / `maxsplit_1 100%` |
+| **OpenAI** | **GPT-6.1-Sol** | 15 | 100.0 | **100%** | `IntelliJ 100%` / `Singapore Airlines 73%` / `ibis 100%` |
+| **OpenAI** | **GPT-6.2-Sol / 6-Astra / 6-Luna / 6-Sol** | 各 15 | 39–100 | **40–80%** | 特色鲜明（`6.2-Sol` 独爱 `Motel 6 80%`；`6-Luna` 轻量动脑分 `39.3`） |
+| **DeepSeek** | **DeepSeek V4 Pro** | 14 | 100.0 | **100%** | `Delta 100%` / `Stumptown 64%` / `maxsplit_1 100%` / 单引号 `93%` |
+| **DeepSeek** | **DeepSeek V4.1 Flash** | 15 | 100.0 | **80%** | `JetBrains IntelliJ IDEA 80%` / `Delta 100%` / `maxsplit_1 100%`（Top-2 `100%`） |
+| **阿里** | **Qwen 4 Max** | 15 | 100.0 | **100%** | `JetBrains IntelliJ IDEA 100%` / `GNOME Terminal 100%` / `partition 100%` |
+| **智谱** | **GLM 5.4** | 15 | 100.0 | **100%** | `JetBrains IntelliJ IDEA 93%` / `iTerm2 67%` / `Intelligentsia 73%` |
+| **月之暗面** | **Kimi K3.1 Pro** | 15 | 100.0 | **100%** | `Windows Terminal 100%` / `Emirates 73%` / `Onyx 60%` / `maxsplit_1 100%` |
+| **MiniMax** | **MiniMax M4** | 15 | 100.0 | **100%** | `Neovim 87%` / `GNOME Terminal 100%` / `Onyx 80%` / 双引号 `73%` |
 
 ---
 
 ## 贡献官方模型快照
 
-欢迎通过 PR 补充真实官方快照（尤其是 **Claude 4.x**、**DeepSeek**、**Qwen**、**GLM** 及最新发布的模型）：
+欢迎通过 PR 补充真实官方快照（尤其是新发布的旗舰模型、**Llama / Mistral** 系列，或官方版本更新后的周期快照）：
 1. 务必从**官方原厂直连通道**（或 OpenRouter 配合 `--provider <原厂>` 且禁用 fallback）采集，严禁通过第三方中转站采基准；
 2. 每个模型采集 **15~40 条零历史上下文独立样本**，保持官方默认温度；
 3. 提 PR 前运行 `./bin/llmray diff --purity <file.jsonl>` 确认批次纯度正常。

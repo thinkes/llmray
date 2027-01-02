@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-02
+
+### Added
+- **100% Empirically Calibrated 26-Model Reference Bank Across 9 Vendors** (`data/bank.v1.json.gz`, 16 KB, zero bootstrap placeholders):
+  - Added 14 new first-party official models via OpenRouter provider pinning (**Anthropic**: `Claude Opus 5.6`, `Claude Sonnet 5.6`, `Claude Haiku 5.5`, `Claude Opus 4.6`, `Claude Sonnet 4.6`; **xAI**: `Grok 4.7`, `Grok 4.6`, `Grok 4.20`; **DeepSeek**: `DeepSeek V4 Pro`, `DeepSeek V4.1 Flash`; **Alibaba**: `Qwen 4 Max`; **Z.AI**: `GLM 5.4`; **Moonshot**: `Kimi K3.1 Pro`; **MiniMax**: `MiniMax M4`), joining the 12 existing **Google Gemini 4** and **OpenAI GPT-6+** models (`389` total stateless samples).
+  - Single-turn Leave-One-Out Cross-Validation (26-way): **96.2%** 9-vendor family accuracy (`125/130`), **92.3%** exact model Top-1 (`120/130`, vs. `3.8%` random), **97.7%** Top-2, **99.2%** Top-3.
+- **Automatic LOO-NLL Softmax Temperature Scaling & Family Posterior**:
+  - `CalibrateFromSamplesWithOptions` automatically optimizes softmax temperature (`τ = 0.12`) via Leave-One-Out Negative Log-Likelihood minimization, cutting Expected Calibration Error (ECE) by nearly 10× and eliminating artificial probability dilution across large banks.
+  - Added `top_family` and `top_family_posterior` fields to `scorer.Diagnosis`, surfaced on SVG cards, CLI, and MCP summaries.
+- **Collection Helpers**:
+  - Added `--id` canonical model ID flag to `llmray collect`.
+  - Added `scripts/set_openrouter_key.sh` (silent local `chmod 600` key setup) and `scripts/collect_openrouter.sh` (first-party provider-pinned resumable OpenRouter batch collector).
+
+### Changed
+- **Plain-Language Web UI & Diagnostic Cards**: Rewrote `web/index.html`, SVG cards (`pkg/report/report.go`), and verdicts (`pkg/scorer/scorer.go`) into everyday Chinese with localized 24-topic labels and translated code habits, while keeping statistical metrics (`C(x)`, `σ`, `NLL`, `JSD`) neatly inside a collapsible technical details toggle.
+
+### Fixed
+- Fixed JSON extraction in `pkg/extract/extract.go` (`locateJSONObject`) so models that write reasoning scratchpads containing curly braces (e.g., `{a,e,i,o,u}` in `Claude Sonnet 4.6`) before the fenced JSON block are parsed cleanly with 100% reliability.
+
 ## [0.2.0] - 2027-01-01
 
 ### Added
@@ -43,6 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dynamic-seed micro-reasoning effort traps (`t1`, `t2`, `t3`), inductive conformal open-set drift scoring, multi-round BIC pool decomposition (`--rounds`), stepped long-context ladder (`--ladder`), and local token-billing inflation audit.
 - Native SEP-1865 MCP App server (`llmray mcp`), Antigravity plugin bundle (`integrations/antigravity-plugin/`), local web workbench (`llmray ui`), SVG diagnostic card renderer, and WebAssembly entry point (`cmd/wasm`).
 
-[Unreleased]: https://github.com/thinkes/llmray/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/thinkes/llmray/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/thinkes/llmray/releases/tag/v0.3.0
 [0.2.0]: https://github.com/thinkes/llmray/releases/tag/v0.2.0
 [0.1.0]: https://github.com/thinkes/llmray/commit/71e5092

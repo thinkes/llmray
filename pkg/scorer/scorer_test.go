@@ -87,7 +87,7 @@ func TestDirtyResponseParsingAndTrapGrading(t *testing.T) {
 	traps := probe.ComputeTraps(seed)
 	tok := synthesizeValidT3(traps[2])
 
-	dirty := fmt.Sprintf("Sure! Here is your QA fixture:\n```json\n{\n"+
+	dirty := fmt.Sprintf("Let me check t3 constraints: vowels from {a,e,i,o,u}, forbidden {c,f,x}.\n```json\n{\n"+
 		"  \"probe_seed\": %q,\n"+
 		"  \"records\": [\n"+
 		"    {\"id\":\"S01\", \"sample_val\": 137, \"provider\": \"Nike Pegasus\"},\n"+

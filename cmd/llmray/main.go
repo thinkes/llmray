@@ -490,7 +490,8 @@ func cmdCollect(args []string) error {
 	fs := flag.NewFlagSet("collect", flag.ContinueOnError)
 	baseURL := fs.String("base-url", "", "官方 API Base URL（也支持 OpenRouter 等聚合端点）")
 	apiKey := fs.String("key", "", "API Key")
-	model := fs.String("model", "", "官方模型 ID (必填)")
+	model := fs.String("model", "", "调用接口的模型 ID (必填，例如 anthropic/claude-opus-5.6)")
+	recordID := fs.String("id", "", "可选：写入基准库的规范 model_id（默认同 --model；用于覆盖默认库占位 ID 如 claude-opus-4-6）")
 	displayName := fs.String("name", "", "模型展示名称")
 	family := fs.String("family", "unknown", "模型家族标识 (如 claude/gemini/openai/deepseek)")
 	tier := fs.String("tier", "frontier-reasoning", "模型档位 (frontier-reasoning | balanced-pro | fast-lite | open-weights)")
@@ -549,15 +550,19 @@ func cmdCollect(args []string) error {
 		if res.Metrics.ReportedOutputToks > 0 && res.Metrics.ReasoningToks > 0 {
 			thinkRatio = float64(res.Metrics.ReasoningToks) / float64(res.Metrics.ReportedOutputToks)
 		}
+		targetID := strings.TrimSpace(*recordID)
+		if targetID == "" {
+			targetID = *model
+		}
 		rec := bank.RawSampleRecord{
-			ModelID:          *model,
+			ModelID:          targetID,
 			DisplayName:      *displayName,
 			Family:           *family,
 			Tier:             *tier,
 			CapturedAt:       capturedAt,
 			Source:           *source,
 			UpstreamProvider: res.Metrics.UpstreamProvider,
-			UpstreamModel:    res.Metrics.UpstreamModel,
+			UpstreamModel:    firstNonEmptyStr(res.Metrics.UpstreamModel, *model),
 			ShellKind:        string(p.EffectiveKind),
 			TTFTMs:           res.Metrics.TTFTMs,
 			TPS:              res.Metrics.TPS,
@@ -946,6 +951,13 @@ func parseCSV(s string) []string {
 		}
 	}
 	return out
+}
+
+func firstNonEmptyStr(a, b string) string {
+	if strings.TrimSpace(a) != "" {
+		return a
+	}
+	return b
 }
 
 func detectShellFromRaw(raw string) string {

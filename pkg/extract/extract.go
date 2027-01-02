@@ -295,22 +295,73 @@ func Parse(raw string, fallbackSeed string) (*ExtractedFeatures, error) {
 }
 
 func locateJSONObject(raw string) (string, bool) {
+	tryParse := func(cand string) (string, bool, bool) {
+		var tmp map[string]any
+		if json.Unmarshal([]byte(cand), &tmp) == nil && looksLikeProbeJSON(tmp) {
+			return cand, false, true
+		}
+		cleaned := reTrailingComma.ReplaceAllString(cand, "$1")
+		if json.Unmarshal([]byte(cleaned), &tmp) == nil && looksLikeProbeJSON(tmp) {
+			return cleaned, true, true
+		}
+		return "", false, false
+	}
+
 	s := strings.TrimSpace(raw)
-	start := strings.IndexByte(s, '{')
+
+	// 1. Prefer fenced code blocks (scan from last block backwards so prose/scratchpad braces like {a,e,i,o,u} never hijack extraction)
+	if strings.Contains(s, "```") {
+		parts := strings.Split(s, "```")
+		for i := len(parts) - 2; i >= 1; i -= 2 {
+			blk := parts[i]
+			if nl := strings.IndexByte(blk, '\n'); nl >= 0 {
+				firstLine := strings.TrimSpace(strings.ToLower(blk[:nl]))
+				if firstLine == "" || firstLine == "json" || firstLine == "jsonc" || firstLine == "javascript" {
+					blk = blk[nl+1:]
+				}
+			}
+			st := strings.IndexByte(blk, '{')
+			en := strings.LastIndexByte(blk, '}')
+			if st >= 0 && en > st {
+				if out, rep, ok := tryParse(blk[st : en+1]); ok {
+					return out, rep
+				}
+			}
+		}
+	}
+
+	// 2. Try starting from each '{' preceding "probe_seed" (handles models that write scratchpad braces before raw JSON)
 	end := strings.LastIndexByte(s, '}')
-	if start < 0 || end <= start {
-		return "", false
-	}
-	candidate := s[start : end+1]
-	var tmp map[string]any
-	if json.Unmarshal([]byte(candidate), &tmp) == nil {
-		return candidate, false
-	}
-	cleaned := reTrailingComma.ReplaceAllString(candidate, "$1")
-	if json.Unmarshal([]byte(cleaned), &tmp) == nil {
-		return cleaned, true
+	if end > 0 {
+		if seedPos := strings.Index(s, `"probe_seed"`); seedPos > 0 {
+			for i := seedPos - 1; i >= 0; i-- {
+				if s[i] == '{' {
+					if out, rep, ok := tryParse(s[i : end+1]); ok {
+						return out, rep
+					}
+				}
+			}
+		}
+		// 3. Fallback: try outermost '{' .. '}'
+		if start := strings.IndexByte(s, '{'); start >= 0 && end > start {
+			if out, rep, ok := tryParse(s[start : end+1]); ok {
+				return out, rep
+			}
+		}
 	}
 	return "", false
+}
+
+func looksLikeProbeJSON(doc map[string]any) bool {
+	if doc == nil {
+		return false
+	}
+	for _, k := range []string{"probe_seed", "items", "records", "entries", "dataset", "helper_code"} {
+		if _, ok := doc[k]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 func extractPairsFromMap(doc map[string]any) []struct {
