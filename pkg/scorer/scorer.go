@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 
 	"github.com/thinkes/llmray/pkg/bank"
 	"github.com/thinkes/llmray/pkg/extract"
@@ -67,20 +68,22 @@ type CanaryDiffReport struct {
 
 // Diagnosis is the complete output of the scoring engine.
 type Diagnosis struct {
-	Verdict        VerdictState     `json:"verdict"`
-	VerdictTitle   string           `json:"verdict_title"`
-	Headline       string           `json:"headline"`
-	TopModelID     string           `json:"top_model_id"`
-	TopDisplayName string           `json:"top_display_name"`
-	TopPosterior   float64          `json:"top_posterior"`
-	Conformity     float64          `json:"conformity"`       // C(x) in (0, 1]
-	DriftZScore    float64          `json:"drift_z_score"`    // Standardized Mahalanobis drift
-	BankSource     string           `json:"bank_source"`      // "official-api" or "bootstrap-calibrated"
-	Candidates     []CandidateRank  `json:"candidates"`
-	Effort         EffortReport     `json:"effort"`
-	Mixture        *MixtureReport   `json:"mixture,omitempty"`
-	Canary         *CanaryDiffReport `json:"canary,omitempty"`
-	Notes          []string         `json:"notes,omitempty"`
+	Verdict            VerdictState      `json:"verdict"`
+	VerdictTitle       string            `json:"verdict_title"`
+	Headline           string            `json:"headline"`
+	TopModelID         string            `json:"top_model_id"`
+	TopDisplayName     string            `json:"top_display_name"`
+	TopPosterior       float64           `json:"top_posterior"`
+	TopFamily          string            `json:"top_family,omitempty"`
+	TopFamilyPosterior float64           `json:"top_family_posterior,omitempty"`
+	Conformity         float64           `json:"conformity"`    // C(x) in (0, 1]
+	DriftZScore        float64           `json:"drift_z_score"` // Standardized Mahalanobis drift
+	BankSource         string            `json:"bank_source"`   // "official-api" or "bootstrap-calibrated"
+	Candidates         []CandidateRank   `json:"candidates"`
+	Effort             EffortReport      `json:"effort"`
+	Mixture            *MixtureReport    `json:"mixture,omitempty"`
+	Canary             *CanaryDiffReport `json:"canary,omitempty"`
+	Notes              []string          `json:"notes,omitempty"`
 }
 
 // Engine executes multi-view Bayesian attribution, Conformal Open-Set rejection, and Mixture LRT.
@@ -106,8 +109,8 @@ func (e *Engine) Evaluate(feat *extract.ExtractedFeatures) *Diagnosis {
 func (e *Engine) EvaluateMulti(runs []*extract.ExtractedFeatures) *Diagnosis {
 	rb := e.Bank
 	tau := rb.Temperature
-	if tau <= 0.1 {
-		tau = 1.25
+	if tau <= 0.02 {
+		tau = 0.25
 	}
 	w := rb.Weights
 
@@ -203,15 +206,26 @@ func (e *Engine) EvaluateMulti(runs []*extract.ExtractedFeatures) *Diagnosis {
 		mixRep = e.detectMixturePool(runs, ranks)
 	}
 
+	famPost := 0.0
+	famSiblings := 0
+	for _, r := range ranks {
+		if r.Family == top.Family && top.Family != "" {
+			famPost += r.Posterior
+			famSiblings++
+		}
+	}
+
 	diag := &Diagnosis{
-		TopModelID:     top.ModelID,
-		TopDisplayName: top.DisplayName,
-		TopPosterior:   math.Round(top.Posterior*1000) / 1000,
-		Conformity:     top.ConformityPValue,
-		DriftZScore:    top.MahalanobisDrift,
-		Candidates:     ranks,
-		Effort:         effRep,
-		Mixture:        mixRep,
+		TopModelID:         top.ModelID,
+		TopDisplayName:     top.DisplayName,
+		TopPosterior:       math.Round(top.Posterior*1000) / 1000,
+		TopFamily:          top.Family,
+		TopFamilyPosterior: math.Round(famPost*1000) / 1000,
+		Conformity:         top.ConformityPValue,
+		DriftZScore:        top.MahalanobisDrift,
+		Candidates:         ranks,
+		Effort:             effRep,
+		Mixture:            mixRep,
 	}
 	if topSnap != nil {
 		diag.BankSource = topSnap.Source
@@ -240,10 +254,17 @@ func (e *Engine) EvaluateMulti(runs []*extract.ExtractedFeatures) *Diagnosis {
 	default:
 		diag.Verdict = VerdictVerifiedMatch
 		diag.VerdictTitle = "纯血匹配 (Verified Identity & Effort)"
-		diag.Headline = fmt.Sprintf(
-			"身份特征与推理出力均落入 %s 正常包络 (后验 %.1f%%, 保形一致度 C=%.2f, 出力 %.0f/100)。",
-			top.DisplayName, top.Posterior*100, top.ConformityPValue, effRep.EffortIndex,
-		)
+		if famSiblings >= 2 && (famPost-top.Posterior) >= 0.08 {
+			diag.Headline = fmt.Sprintf(
+				"家族归属 %s (%.1f%%)，最匹配 %s (%.1f%%, 保形一致度 C=%.2f, 出力 %.0f/100)。",
+				strings.ToUpper(top.Family), famPost*100, top.DisplayName, top.Posterior*100, top.ConformityPValue, effRep.EffortIndex,
+			)
+		} else {
+			diag.Headline = fmt.Sprintf(
+				"身份特征与推理出力均落入 %s 正常包络 (后验 %.1f%%, 保形一致度 C=%.2f, 出力 %.0f/100)。",
+				top.DisplayName, top.Posterior*100, top.ConformityPValue, effRep.EffortIndex,
+			)
+		}
 	}
 
 	if len(runs) == 1 && runs[0].Numeric.ValidCount < 16 {
@@ -410,8 +431,8 @@ func (e *Engine) detectMixturePool(runs []*extract.ExtractedFeatures, ranks []Ca
 	rb := e.Bank
 	w := rb.Weights
 	tau := rb.Temperature
-	if tau <= 0.1 {
-		tau = 1.25
+	if tau <= 0.02 {
+		tau = 0.25
 	}
 
 	candProfs := make([]*bank.ModelProfile, topK)

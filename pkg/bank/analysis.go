@@ -237,7 +237,93 @@ func CalibrateFromSamplesWithOptions(records []RawSampleRecord, opts CalibrateOp
 		fitConformalEnvelope(b, &b.Models[idx].Snapshots[pf.snapIdx], pf.recs)
 	}
 
+	// Calibrate Softmax temperature via Leave-One-Out Negative Log-Likelihood minimization
+	if len(order) >= 2 && len(records) >= 10 {
+		b.Temperature = fitOptimalTemperature(b, grouped, order)
+	}
+
 	return summary, nil
+}
+
+// fitOptimalTemperature performs Leave-One-Out NLL Temperature Scaling over all calibrated samples
+// against the full bank so predicted posteriors are sharply calibrated rather than artificially flat.
+func fitOptimalTemperature(b *ReferenceBank, grouped map[string][]RawSampleRecord, calibratedIDs []string) float64 {
+	w := b.Weights
+	nModels := len(b.Models)
+	if nModels < 2 {
+		return b.Temperature
+	}
+	modelIdx := make(map[string]int, nModels)
+	for i, m := range b.Models {
+		modelIdx[m.ModelID] = i
+	}
+
+	type scoredSample struct {
+		trueIdx int
+		scores  []float64
+	}
+	var allScored []scoredSample
+	for _, mid := range calibratedIDs {
+		tIdx, ok := modelIdx[mid]
+		if !ok {
+			continue
+		}
+		recs := grouped[mid]
+		nRecs := len(recs)
+		looScale := 1.0
+		if nRecs > 2 {
+			looScale = math.Min(1.22, float64(nRecs)/float64(nRecs-1))
+		}
+		for i := range recs {
+			row := make([]float64, nModels)
+			for mIdx := range b.Models {
+				snap := b.Models[mIdx].Latest()
+				if snap == nil {
+					row[mIdx] = -1e9
+					continue
+				}
+				d := b.ComputeViewDiscrepancies(snap, &recs[i].Features)
+				if mIdx == tIdx {
+					// Apply LOO inflation on own entity & code NLL to prevent optimistic self-fit bias
+					d[0] *= looScale
+					d[4] *= looScale
+				}
+				row[mIdx] = -(w.Entity*d[0] + w.Quantile*d[1] + w.LastDigit*d[2] + w.Numerics*d[3] + w.Code*d[4])
+			}
+			allScored = append(allScored, scoredSample{trueIdx: tIdx, scores: row})
+		}
+	}
+	if len(allScored) < 10 {
+		return b.Temperature
+	}
+
+	grid := []float64{0.12, 0.14, 0.16, 0.18, 0.20, 0.24, 0.28, 0.35, 0.45, 0.60, 0.80, 1.00, 1.25}
+	bestTau := 0.20
+	bestNLL := math.Inf(1)
+
+	for _, tau := range grid {
+		nll := 0.0
+		for _, s := range allScored {
+			maxL := -1e18
+			for _, sc := range s.scores {
+				if sc/tau > maxL {
+					maxL = sc / tau
+				}
+			}
+			sumExp := 0.0
+			for _, sc := range s.scores {
+				sumExp += math.Exp(sc/tau - maxL)
+			}
+			logProb := (s.scores[s.trueIdx]/tau - maxL) - math.Log(sumExp)
+			nll += -logProb
+		}
+		nll /= float64(len(allScored))
+		if nll < bestNLL {
+			bestNLL = nll
+			bestTau = tau
+		}
+	}
+	return bestTau
 }
 
 func cloneBank(src *ReferenceBank) *ReferenceBank {

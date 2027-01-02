@@ -700,8 +700,8 @@ func cmdCalibrate(args []string) error {
 	if err := summary.Bank.SaveToFile(*outPath); err != nil {
 		return err
 	}
-	fmt.Printf("标定成功: 共聚合 %d 条样本、更新 %d 个模型 (%d 个快照)，当前库共 %d 个模型 -> %s\n",
-		summary.TotalRecords, summary.ModelsUpdated, summary.SnapshotsBuilt, len(summary.Bank.Models), *outPath)
+	fmt.Printf("标定成功: 共聚合 %d 条样本、更新 %d 个模型 (%d 个快照)，自动校准温度 τ=%.2f，当前库共 %d 个模型 -> %s\n",
+		summary.TotalRecords, summary.ModelsUpdated, summary.SnapshotsBuilt, summary.Bank.Temperature, len(summary.Bank.Models), *outPath)
 
 	for _, pr := range summary.PurityReports {
 		printPurityReport(pr)

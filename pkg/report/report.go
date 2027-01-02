@@ -153,6 +153,13 @@ func RenderSVG(d *scorer.Diagnosis, m Meta) string {
 	effortBarW := int(math.Round(math.Max(0, math.Min(100, d.Effort.EffortIndex)) * 2.3))
 	ts := time.Now().Format("2006-01-02 15:04")
 
+	postLabel := "身份后验 / 轮数"
+	postVal := fmt.Sprintf("%.1f%%  (%dR)", d.TopPosterior*100.0, maxInt(m.Rounds, 1))
+	if d.TopFamily != "" && (d.TopFamilyPosterior-d.TopPosterior) >= 0.05 {
+		postLabel = fmt.Sprintf("型号 / %s 家族", strings.ToUpper(d.TopFamily))
+		postVal = fmt.Sprintf("%.1f%% / %.0f%%", d.TopPosterior*100.0, d.TopFamilyPosterior*100.0)
+	}
+
 	svg := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="490" viewBox="0 0 640 490" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
   <rect width="640" height="490" rx="18" fill="#0d131a" stroke="#1e293b" stroke-width="2"/>
   <rect x="28" y="24" width="196" height="30" rx="15" fill="%s"/>
@@ -165,8 +172,8 @@ func RenderSVG(d *scorer.Diagnosis, m Meta) string {
 
   <!-- Metric Boxes -->
   <rect x="28" y="146" width="184" height="72" rx="12" fill="#131c26" stroke="#1e293b"/>
-  <text x="44" y="172" fill="#94a3b8" font-size="12">身份后验 / 轮数</text>
-  <text x="44" y="200" fill="#f8fafc" font-size="19" font-weight="700">%.1f%%  (%dR)</text>
+  <text x="44" y="172" fill="#94a3b8" font-size="12">%s</text>
+  <text x="44" y="200" fill="#f8fafc" font-size="18.5" font-weight="700">%s</text>
 
   <rect x="228" y="146" width="184" height="72" rx="12" fill="#131c26" stroke="#1e293b"/>
   <text x="244" y="172" fill="#94a3b8" font-size="12">保形一致度 C(x) / 漂移</text>
@@ -188,7 +195,8 @@ func RenderSVG(d *scorer.Diagnosis, m Meta) string {
 		badgeBg, accent, accent, html.EscapeString(badgeText),
 		html.EscapeString(claimedStr), ts,
 		html.EscapeString(d.TopDisplayName),
-		d.TopPosterior*100.0, maxInt(m.Rounds, 1),
+		html.EscapeString(postLabel),
+		html.EscapeString(postVal),
 		d.Conformity, d.DriftZScore,
 		accent, d.Effort.EffortIndex, d.Effort.ExpectedBaseline,
 		int(math.Min(150, float64(effortBarW)*150.0/230.0)), accent,

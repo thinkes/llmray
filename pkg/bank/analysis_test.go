@@ -128,3 +128,19 @@ func TestCalibrateMultiSnapshotsAndMergeDefault(t *testing.T) {
 		t.Fatalf("expected 1 detected snapshot drift between 2026-12-25 and 2027-01-01, got %+v", summary.SnapshotDrifts)
 	}
 }
+
+func TestCalibrateAutoFitsTemperatureScaling(t *testing.T) {
+	a := makeSimulatedBatch("gemini-4-neon", "Gemini 4 Neon", "gemini", "frontier-reasoning", "2027-01-01", 15, "ta")
+	b := makeSimulatedBatch("claude-opus-4-6", "Claude Opus 4.6", "claude", "frontier-reasoning", "2027-01-01", 15, "tb")
+	all := append(a, b...)
+
+	summary, err := bank.CalibrateFromSamplesWithOptions(all, bank.CalibrateOptions{
+		MergeWith: bank.DefaultBank(),
+	})
+	if err != nil {
+		t.Fatalf("calibrate failed: %v", err)
+	}
+	if summary.Bank.Temperature <= 0.05 || summary.Bank.Temperature >= 0.80 {
+		t.Fatalf("expected LOO-NLL calibrated temperature in (0.05, 0.80), got %.3f", summary.Bank.Temperature)
+	}
+}
