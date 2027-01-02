@@ -101,20 +101,20 @@ func RenderTerminal(d *scorer.Diagnosis, m Meta) string {
 func RenderSVG(d *scorer.Diagnosis, m Meta) string {
 	accent := "#34d399" // Emerald verified
 	badgeBg := "#064e3b"
-	badgeText := "支持域内 · 纯血匹配"
+	badgeText := "特征吻合 · 状态正常"
 	switch d.Verdict {
 	case scorer.VerdictDegradedEffort:
 		accent = "#fbbf24"
 		badgeBg = "#78350f"
-		badgeText = "真身降档 · 出力受限"
+		badgeText = "像真身但疑似变笨"
 	case scorer.VerdictSpoofOrMixture:
 		accent = "#f87171"
 		badgeBg = "#7f1d1d"
-		badgeText = "异常告警 · 混池或过检特供"
+		badgeText = "异常 · 疑似偷换或作弊"
 	case scorer.VerdictOutOfBankDrift:
 		accent = "#60a5fa"
 		badgeBg = "#1e3a8a"
-		badgeText = "域外漂移 · 疑似新模型/暗改"
+		badgeText = "疑新模型或刚被更新"
 	}
 
 	var rows strings.Builder
@@ -146,18 +146,32 @@ func RenderSVG(d *scorer.Diagnosis, m Meta) string {
 		)
 	}
 
-	claimedStr := "本地零遥测分析"
+	claimedStr := "本机本地分析 · 零数据上传"
 	if m.ClaimedModel != "" {
-		claimedStr = "声称: " + m.ClaimedModel
+		claimedStr = "页面显示: " + m.ClaimedModel
 	}
 	effortBarW := int(math.Round(math.Max(0, math.Min(100, d.Effort.EffortIndex)) * 2.3))
 	ts := time.Now().Format("2006-01-02 15:04")
 
-	postLabel := "身份后验 / 轮数"
-	postVal := fmt.Sprintf("%.1f%%  (%dR)", d.TopPosterior*100.0, maxInt(m.Rounds, 1))
+	postLabel := "最像该模型"
+	postVal := fmt.Sprintf("%.1f%%", d.TopPosterior*100.0)
+	if m.Rounds > 1 {
+		postVal = fmt.Sprintf("%.1f%% (%d轮)", d.TopPosterior*100.0, m.Rounds)
+	}
 	if d.TopFamily != "" && (d.TopFamilyPosterior-d.TopPosterior) >= 0.05 {
-		postLabel = fmt.Sprintf("型号 / %s 家族", strings.ToUpper(d.TopFamily))
+		postLabel = fmt.Sprintf("最像型号 / %s 家族", strings.ToUpper(d.TopFamily))
 		postVal = fmt.Sprintf("%.1f%% / %.0f%%", d.TopPosterior*100.0, d.TopFamilyPosterior*100.0)
+	}
+
+	fitVal := "非常吻合"
+	fitColor := "#34d399"
+	switch {
+	case d.Conformity < 0.02 || d.DriftZScore > 2.65:
+		fitVal = "偏离较大"
+		fitColor = "#60a5fa"
+	case d.DriftZScore > 1.5:
+		fitVal = "略有波动"
+		fitColor = "#fbbf24"
 	}
 
 	svg := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="490" viewBox="0 0 640 490" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
@@ -167,7 +181,7 @@ func RenderSVG(d *scorer.Diagnosis, m Meta) string {
   <text x="56" y="44" fill="%s" font-size="12.5" font-weight="700">%s</text>
   <text x="612" y="44" fill="#94a3b8" font-size="12" text-anchor="end">%s · %s</text>
 
-  <text x="320" y="88" fill="#94a3b8" font-size="14" font-weight="600" text-anchor="middle">LLMRAY 实况听诊判断结果</text>
+  <text x="320" y="88" fill="#94a3b8" font-size="14" font-weight="600" text-anchor="middle">LLMRay 模型检测结果 · 最可能是</text>
   <text x="320" y="124" fill="#f8fafc" font-size="28" font-weight="800" text-anchor="middle">%s</text>
 
   <!-- Metric Boxes -->
@@ -176,16 +190,16 @@ func RenderSVG(d *scorer.Diagnosis, m Meta) string {
   <text x="44" y="200" fill="#f8fafc" font-size="18.5" font-weight="700">%s</text>
 
   <rect x="228" y="146" width="184" height="72" rx="12" fill="#131c26" stroke="#1e293b"/>
-  <text x="244" y="172" fill="#94a3b8" font-size="12">保形一致度 C(x) / 漂移</text>
-  <text x="244" y="200" fill="#f8fafc" font-size="19" font-weight="700">%.3f / %.2fσ</text>
+  <text x="244" y="172" fill="#94a3b8" font-size="12">回答习惯是否正常</text>
+  <text x="244" y="200" fill="%s" font-size="19" font-weight="700">%s</text>
 
   <rect x="428" y="146" width="184" height="72" rx="12" fill="#131c26" stroke="#1e293b"/>
-  <text x="444" y="172" fill="#94a3b8" font-size="12">推理出力 E(x) / 基线</text>
-  <text x="444" y="196" fill="%s" font-size="18" font-weight="700">%.0f / %.0f</text>
+  <text x="444" y="172" fill="#94a3b8" font-size="12">现场动脑测试（防降智）</text>
+  <text x="444" y="196" fill="%s" font-size="18" font-weight="700">%.0f / 100 分</text>
   <rect x="444" y="204" width="150" height="5" rx="2.5" fill="#1e293b"/>
   <rect x="444" y="204" width="%d" height="5" rx="2.5" fill="%s"/>
 
-  <text x="36" y="242" fill="%s" font-size="14" font-weight="700">▼ 候选模型概率分布 (多视角校准后验)</text>
+  <text x="36" y="242" fill="%s" font-size="14" font-weight="700">▼ 最像的 5 个候选模型</text>
   %s
 
   <!-- Footer Diagnosis Box -->
@@ -197,8 +211,8 @@ func RenderSVG(d *scorer.Diagnosis, m Meta) string {
 		html.EscapeString(d.TopDisplayName),
 		html.EscapeString(postLabel),
 		html.EscapeString(postVal),
-		d.Conformity, d.DriftZScore,
-		accent, d.Effort.EffortIndex, d.Effort.ExpectedBaseline,
+		fitColor, html.EscapeString(fitVal),
+		accent, d.Effort.EffortIndex,
 		int(math.Min(150, float64(effortBarW)*150.0/230.0)), accent,
 		accent,
 		rows.String(),

@@ -428,8 +428,8 @@ func (s *Server) callTool(name string, rawArgs json.RawMessage) map[string]any {
 		}
 		diag := s.Engine.Evaluate(feat)
 		summary := fmt.Sprintf(
-			"听诊完成：最匹配特征为 %s (%.1f%%，%s 家族 %.1f%%)，推理出力 %.0f/100，保形一致度 C=%.2f (%s)。完整特征解剖卡片已在界面内渲染。",
-			diag.TopDisplayName, diag.TopPosterior*100, strings.ToUpper(diag.TopFamily), diag.TopFamilyPosterior*100, diag.Effort.EffortIndex, diag.Conformity, diag.VerdictTitle,
+			"分析完成：最像是 %s（匹配度 %.1f%%，%s 家族 %.0f%%），现场动脑测试 %.0f/100 分（%s）。详细卡片已在对话中展示。",
+			diag.TopDisplayName, diag.TopPosterior*100, strings.ToUpper(diag.TopFamily), diag.TopFamilyPosterior*100, diag.Effort.EffortIndex, diag.VerdictTitle,
 		)
 		return textResult(summary, map[string]any{
 			"view":          "report",

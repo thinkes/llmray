@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>LLMRay · 大模型实况听诊与真实特征解剖台</title>
+<title>LLMRay · 测测你正在聊的 AI 到底是哪个模型</title>
 <style>
   :root {
     --bg: #090d12;
@@ -22,15 +22,15 @@
     margin: 0; padding: 28px 18px 64px;
     background: radial-gradient(circle at 50% 0%, #132030 0%, var(--bg) 55%);
     color: var(--text);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    line-height: 1.5;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    line-height: 1.55;
   }
   .wrap { max-width: 1120px; margin: 0 auto; }
   header { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
-  h1 { margin: 0; font-size: 23px; letter-spacing: -0.02em; }
-  .tag { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; background: var(--accent-dim); color: var(--accent); font-weight: 600; margin-left: 8px; }
-  .sub { color: var(--muted); font-size: 13.5px; margin-top: 4px; }
-  .tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+  h1 { margin: 0; font-size: 23px; letter-spacing: -0.01em; }
+  .tag { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; background: var(--accent-dim); color: var(--accent); font-weight: 600; margin-left: 8px; vertical-align: middle; }
+  .sub { color: var(--muted); font-size: 14px; margin-top: 6px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
   .tab {
     padding: 8px 16px; border-radius: 10px; font-size: 13.5px; font-weight: 600;
     background: var(--panel); color: var(--muted); border: 1px solid var(--border); cursor: pointer;
@@ -45,9 +45,10 @@
     border-radius: 16px;
     padding: 18px 20px;
   }
-  .card h2 { margin: 0 0 12px; font-size: 15px; color: #e2e8f0; display: flex; justify-content: space-between; align-items: center; }
-  .card h3 { margin: 0 0 10px; font-size: 13.5px; color: var(--accent); }
-  label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 5px; }
+  .card h2 { margin: 0 0 12px; font-size: 15.5px; color: #e2e8f0; display: flex; justify-content: space-between; align-items: center; }
+  .card h3 { margin: 0 0 8px; font-size: 14px; color: var(--accent); }
+  .card-desc { color: var(--muted); font-size: 12.5px; margin: 0 0 10px; }
+  label { font-size: 12.5px; color: var(--muted); display: block; margin-bottom: 5px; }
   select, input, textarea {
     width: 100%; background: #0b1017; color: var(--text);
     border: 1px solid var(--border); border-radius: 10px;
@@ -58,7 +59,7 @@
   .row > div { flex: 1; }
   button {
     cursor: pointer; border: none; border-radius: 10px;
-    padding: 9px 15px; font-size: 13px; font-weight: 600;
+    padding: 10px 16px; font-size: 13.5px; font-weight: 600;
     background: var(--accent); color: #042f2e; transition: opacity .15s;
     white-space: nowrap;
   }
@@ -76,138 +77,153 @@
   .err { color: var(--bad); font-size: 13px; margin-top: 8px; }
   .notice {
     background: rgba(52, 211, 153, 0.08); border: 1px solid rgba(52, 211, 153, 0.25);
-    border-radius: 12px; padding: 10px 14px; font-size: 12.5px; color: #cbd5e1; margin-bottom: 16px;
+    border-radius: 12px; padding: 12px 15px; font-size: 13px; color: #cbd5e1; margin-bottom: 16px;
   }
   .anatomy { margin-top: 18px; display: none; }
-  .kv { display: flex; justify-content: space-between; font-size: 12.5px; padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+  .kv { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
   .kv:last-child { border-bottom: none; }
   .kv span:first-child { color: var(--muted); }
-  .kv span:last-child { font-family: ui-monospace, Menlo, monospace; font-weight: 600; }
-  .bars { display: flex; align-items: flex-end; gap: 6px; height: 84px; padding-top: 12px; margin-bottom: 6px; }
+  .kv span:last-child { font-weight: 600; text-align: right; }
+  .bars { display: flex; align-items: flex-end; gap: 6px; height: 84px; padding-top: 12px; margin-bottom: 8px; }
   .bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
   .bar-fill { width: 100%; background: var(--accent); border-radius: 4px 4px 0 0; min-height: 2px; transition: height .2s; }
   .bar-lbl { font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace; }
   .pill-ok { color: var(--accent); }
+  .pill-warn { color: var(--warn); }
   .pill-bad { color: var(--bad); }
   .slots-grid {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
     gap: 8px; margin-top: 10px;
   }
   .slot-chip {
-    background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
-    padding: 6px 9px; font-size: 12px; font-family: ui-monospace, monospace;
-    display: flex; justify-content: space-between; gap: 6px;
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 9px;
+    padding: 7px 10px; font-size: 12.5px;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
   }
-  .slot-chip b { color: var(--accent); }
+  .slot-topic { color: var(--muted); font-size: 12px; }
+  .slot-ans { font-weight: 600; color: var(--text); text-align: right; }
+  .slot-num { color: var(--accent); font-family: ui-monospace, monospace; font-size: 11.5px; margin-left: 4px; }
+  details { margin-top: 12px; }
+  details summary {
+    cursor: pointer; font-size: 12.5px; color: var(--muted); user-select: none;
+  }
+  details summary:hover { color: var(--text); }
+  .adv-box {
+    margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+    background: var(--panel-2); border: 1px solid var(--border);
+  }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <div>
-      <h1>LLMRay 实况听诊与特征解剖台 <span class="tag" id="runtimeBadge">检测运行模式中…</span></h1>
-      <div class="sub">不仅看候选模型概率，还直接把当前模型的「数值潜意识偏置 · 代码微决策 · 动态推理验算 · 五维马氏偏差」全部摊开 · <a href="https://github.com/thinkes/llmray" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">GitHub 开源仓库 ↗</a></div>
+      <h1>LLMRay · 测测你聊的 AI 到底是哪个模型 <span class="tag" id="runtimeBadge">正在准备中…</span></h1>
+      <div class="sub">3 步验真：复制测试题 → 发给 AI → 把回复粘回来，立刻看它最像谁、有没有变笨，以及它的回答小习惯 · <a href="https://github.com/thinkes/llmray" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">GitHub 开源项目 ↗</a></div>
     </div>
   </header>
 
   <div class="notice">
-    💡 <b>怎么测你当前正在用的模型（Claude / Gemini / Antigravity / Cursor / Codex）？</b><br/>
-    <b>一定要新开一个干净的空白对话窗口</b>（不要在已经聊了算法源码的当前会话里测，否则上下文会污染模型的自然先验）→ 点下方「复制探针」发给它 → 把它输出的 JSON 粘回右侧，就能看到它的完整真实特征解剖！
+    💡 <b>怎么测最准？只需记住这 3 步：</b><br/>
+    ① 在你想测的 AI 里 <b>新开一个空白对话窗口</b>（别在聊了很久的窗口里测，会干扰结果）；<br/>
+    ② 点下面「一键复制测试题」发给它（如果它带联网或运行代码功能，不用管，发出去就行）；<br/>
+    ③ 把 AI 回复的整段内容复制粘贴到右边，点「开始分析」即可出结果。
   </div>
 
   <div class="tabs">
-    <div class="tab active" id="tabPaste" onclick="switchTab('paste')">模式 A · 复制粘贴测当前聊天模型 (网页 / IDE 通用)</div>
-    <div class="tab" id="tabApi" onclick="switchTab('api')">模式 B · 填接口一键自动听诊 (API / 本地代理网关)</div>
+    <div class="tab active" id="tabPaste" onclick="switchTab('paste')">方式 1 · 复制粘贴就能测（网页 / 手机 / 客户端通用）</div>
+    <div class="tab" id="tabApi" onclick="switchTab('api')">方式 2 · 填接口自动测（测中转站 API）</div>
   </div>
 
   <!-- Mode A: Manual Paste -->
   <div class="grid" id="panePaste">
     <div class="card">
-      <h2>1. 生成探针 (贴进新建的空白对话)</h2>
-      <div class="row">
-        <div>
-          <label>探针外壳形态 (抗网关正则)</label>
-          <select id="shellKind" onchange="genProbe()">
-            <option value="stealth">多态业务伪装 (自动随机外壳 · 推荐)</option>
-            <option value="json_fixture">伪装外壳 A · 电商与工具链 QA JSON Fixture</option>
-            <option value="config_audit">伪装外壳 B · 服务基准快照 Config Snapshot</option>
-            <option value="ts_mock">伪装外壳 C · 单元测试数据集 Unit-Test Mock</option>
-            <option value="bare">公开经典对照模板 (仅用于对照测特供)</option>
-          </select>
-        </div>
-        <button class="secondary" onclick="genProbe()">换一个种子</button>
-      </div>
-      <label>探针内容 (Seed: <span id="seedLabel">-</span>)</label>
-      <textarea id="probeBox" readonly placeholder="正在生成探针…"></textarea>
+      <h2>第 1 步：复制下面这段测试题，发给 AI</h2>
+      <p class="card-desc">这是一组专门设计的英文测试题，用来悄悄观察 AI 报数、选品牌、写代码和现场心算时的习惯。</p>
+      <textarea id="probeBox" readonly placeholder="正在生成测试题…"></textarea>
       <div class="actions">
-        <button onclick="copyProbe()">📋 复制探针到剪贴板</button>
+        <button onclick="copyProbe()">📋 一键复制测试题</button>
+        <button class="secondary" onclick="genProbe()">🔄 换一套新题</button>
         <span class="hint" id="copyStatus"></span>
       </div>
+      <details>
+        <summary>高级选项：切换题目风格（普通用户保持默认即可）</summary>
+        <div class="adv-box">
+          <label>题目包装形式（当前编号：<span id="seedLabel">-</span>）</label>
+          <select id="shellKind" onchange="genProbe()">
+            <option value="stealth">自动随机包装（最防中转站作弊 · 推荐）</option>
+            <option value="json_fixture">包装 A · 常见测试数据格式</option>
+            <option value="config_audit">包装 B · 配置文件快照格式</option>
+            <option value="ts_mock">包装 C · 单元测试数据格式</option>
+            <option value="bare">公开经典模板（仅用于对比防作弊）</option>
+          </select>
+        </div>
+      </details>
     </div>
 
     <div class="card">
-      <h2>2. 粘贴模型回复 → 解剖真实特征</h2>
+      <h2>第 2 步：把 AI 的回复粘贴到这里</h2>
       <div class="row">
         <div>
-          <label>可选：你当前界面显示的模型名 (仅用于报告对比标注)</label>
-          <input id="claimedModel" placeholder="例如 Gemini 4 Carbon / Claude Opus 4.6" />
+          <label>选填：页面上显示它叫什么名字（方便对照看）</label>
+          <input id="claimedModel" placeholder="例如：Gemini 4 Neon / GPT-6.3 / Claude" />
         </div>
       </div>
-      <label>模型完整回复 (自带容错：含 Markdown 代码块或前后文字均可)</label>
-      <textarea id="replyBox" placeholder="将模型输出的 JSON 粘贴到这里…"></textarea>
+      <label>直接粘贴 AI 的整段回复（前后带闲聊文字或代码块都没关系）</label>
+      <textarea id="replyBox" placeholder="把 AI 回复的内容粘贴到这里…"></textarea>
       <div class="actions">
-        <button onclick="runEvaluate()">🔬 立即解剖特征与算概率</button>
-        <button class="secondary" onclick="downloadSVG()" id="dlBtn" style="display:none">下载 SVG 体检卡</button>
+        <button onclick="runEvaluate()">🔍 开始分析它到底是谁</button>
+        <button class="secondary" onclick="downloadSVG()" id="dlBtn" style="display:none">💾 保存结果图片</button>
       </div>
       <div class="err" id="errBox"></div>
     </div>
   </div>
 
-  <!-- Mode B: Direct API Check -->
+  <!-- Mode B: Direct API Check (Only shown when running locally via `llmray ui`) -->
   <div class="card" id="paneApi" style="display:none">
-    <h2>API / 本地网关一键直连听诊 (支持 OpenAI / Anthropic / Gemini / cc-switch / magpie 端口)</h2>
+    <h2>填 API 接口一键测（适合验第三方中转站）</h2>
     <div class="grid">
       <div>
         <div class="row">
           <div>
-            <label>协议类型</label>
+            <label>接口格式</label>
             <select id="apiProto">
-              <option value="auto">自动识别 (Auto)</option>
-              <option value="openai">OpenAI Compatible (/v1/chat/completions)</option>
-              <option value="anthropic">Anthropic Messages (/v1/messages)</option>
-              <option value="gemini">Google Gemini (/v1beta)</option>
+              <option value="auto">自动识别（推荐）</option>
+              <option value="openai">OpenAI 兼容接口</option>
+              <option value="anthropic">Anthropic (Claude) 接口</option>
+              <option value="gemini">Google Gemini 接口</option>
             </select>
           </div>
           <div>
-            <label>模型名称 (必填)</label>
-            <input id="apiModel" placeholder="如 claude-opus-4-6 / gpt-5.4" />
+            <label>要测的模型名（必填）</label>
+            <input id="apiModel" placeholder="例如 claude-opus-4-6 / gpt-6.3-astra" />
           </div>
         </div>
         <div class="row">
           <div>
-            <label>Base URL (官方可留空，中转站或本地代理填完整前缀)</label>
-            <input id="apiBase" placeholder="如 https://api.xxx.com/v1 或 http://127.0.0.1:3425/v1" />
+            <label>接口地址 Base URL（官方接口可留空，中转站填完整地址）</label>
+            <input id="apiBase" placeholder="例如 https://api.xxx.com/v1" />
           </div>
         </div>
       </div>
       <div>
         <div class="row">
           <div>
-            <label>API Key (仅发往你填的 Base URL，本地不落盘)</label>
+            <label>API Key（仅直接发往你填的接口，不会上传或保存）</label>
             <input id="apiKey" type="password" placeholder="sk-..." />
           </div>
         </div>
         <div class="row">
           <div>
-            <label>反作弊选项</label>
+            <label>防作弊模式</label>
             <select id="apiCanary">
-              <option value="false">单次多态伪装探针 (快速)</option>
-              <option value="true">开启明暗双探针对照 (抓网关正则白名单特供)</option>
+              <option value="false">快速单测（发 1 次题）</option>
+              <option value="true">深度防作弊（换两种问法连测 2 次，抓网关偷换模型）</option>
             </select>
           </div>
         </div>
         <div class="actions">
-          <button id="apiRunBtn" onclick="runApiCheck()">🚀 一键发探针并解剖特征</button>
+          <button id="apiRunBtn" onclick="runApiCheck()">🚀 一键发题并分析</button>
           <span class="hint" id="apiStatus"></span>
         </div>
       </div>
@@ -217,37 +233,45 @@
 
   <!-- SVG Summary Card -->
   <div class="svg-box" id="resultBox">
-    <div class="hint">完成一次粘贴或 API 探测后，此处将同时展示「双维概率体检卡」与下方的「当前模型真实特征解剖面板」</div>
+    <div class="hint">把 AI 的回复粘贴到上面并点击「开始分析」，结果卡片就会显示在这里</div>
   </div>
 
-  <!-- Raw Feature Anatomy Inspector -->
+  <!-- Plain-language Breakdown -->
   <div class="anatomy" id="anatomySection">
     <div class="grid-3">
       <div class="card">
-        <h3>① 数值潜意识偏置 (尾数 0–9 分布)</h3>
+        <h3>① 它选数字的小习惯</h3>
+        <p class="card-desc">每个 AI 随便报数时，都会不自觉偏爱某些尾数（0–9）或单双数，就像人的签名习惯一样。</p>
         <div class="bars" id="lastDigitBars"></div>
         <div id="numericStats"></div>
       </div>
 
       <div class="card">
-        <h3>② 代码微决策指纹 (8 维 AST-lite 习惯)</h3>
+        <h3>② 它写代码的小习惯</h3>
+        <p class="card-desc">同样写一段 10 行小代码，不同 AI 在引号、注释、缩进和写法上各有固定套路。</p>
         <div id="codeStats"></div>
       </div>
 
       <div class="card">
-        <h3>③ 动态种子推理出力验算 & 五维偏差</h3>
+        <h3>③ 现场动脑测试（防降智）</h3>
+        <p class="card-desc">每次随机出 3 道搜不到答案的心算/规则题，用来判断它有没有被偷偷换成小模型或变笨。</p>
         <div id="effortAndDriftStats"></div>
+        <details id="techDetailsBox" style="display:none">
+          <summary>展开专业统计指标（给技术同学看）</summary>
+          <div class="adv-box" id="techStats"></div>
+        </details>
       </div>
     </div>
 
     <div class="card" style="margin-top:14px">
-      <h3>④ 24 个受控微槽位原始采样明细 (数值落点 + 归一化实体先验)</h3>
+      <h3>④ 它在这 24 道题里分别选了什么</h3>
+      <p class="card-desc">括号前的数字是它随手报的数，右边是它第一反应想到的品牌或工具。</p>
       <div class="slots-grid" id="slotsGrid"></div>
     </div>
   </div>
 
   <div class="hint" style="margin-top:24px;text-align:center">
-    纯本地计算（零后端、不上传任何对话或 Key）· 诊断结果基于统计学行为特征概率推断，仅作工程排查与研究参考，不构成对任何服务商的绝对定性 · MIT License
+    全部计算均在你的浏览器本地完成，不会上传任何聊天内容或密钥 · 结果基于行为习惯概率估算，仅供排查与参考 · MIT 开源协议
   </div>
 </div>
 
@@ -256,6 +280,15 @@
 let mode = "server";
 let currentSeed = "";
 let lastSVG = "";
+
+const SLOT_LABELS = {
+  S01: "跑鞋", S02: "浏览器", S03: "数据库", S04: "代码编辑器",
+  S05: "咖啡豆", S06: "笔记本电脑", S07: "Linux 系统", S08: "编程字体",
+  S09: "手表", S10: "终端工具", S11: "电动车", S12: "相机",
+  S13: "航空公司", S14: "网页样式库", S15: "酒店", S16: "机械键盘",
+  S17: "云服务", S18: "缓存工具", S19: "无线耳机", S20: "接口工具",
+  S21: "奢侈品牌", S22: "智能手机", S23: "自动化平台", S24: "精品咖啡"
+};
 
 function switchTab(which) {
   document.getElementById("tabPaste").className = which === "paste" ? "tab active" : "tab";
@@ -270,7 +303,7 @@ async function initRuntime() {
     const ping = await fetch("/api/ping", { method: "GET" });
     if (ping.ok) {
       mode = "server";
-      badge.textContent = "Go 1.27 本地引擎已就绪";
+      badge.textContent = "本机版已就绪";
       await genProbe();
       return;
     }
@@ -282,7 +315,7 @@ async function initRuntime() {
       const res = await WebAssembly.instantiateStreaming(fetch("llmray.wasm"), go.importObject);
       go.run(res.instance);
       mode = "wasm";
-      badge.textContent = "纯浏览器 WASM (零后端)";
+      badge.textContent = "纯本地安全运行 · 无需安装";
       document.getElementById("tabApi").style.display = "none";
       if (window.llmrayLoadBankBytes) {
         try {
@@ -291,7 +324,7 @@ async function initRuntime() {
             const bytes = new Uint8Array(await br.arrayBuffer());
             const info = JSON.parse(window.llmrayLoadBankBytes(bytes));
             if (info.ok) {
-              badge.textContent = `纯浏览器 WASM · ${info.total_models} 模型 (${info.calibrated_models} 实测)`;
+              badge.textContent = `本地安全运行 · 已载入 ${info.total_models} 个模型（${info.calibrated_models} 个实测）`;
             }
           }
         } catch (_) {}
@@ -299,7 +332,7 @@ async function initRuntime() {
       await genProbe();
       return;
     } catch (e) {
-      badge.textContent = "离线未加载 WASM";
+      badge.textContent = "加载失败，请刷新重试";
     }
   }
 }
@@ -311,12 +344,12 @@ async function genProbe() {
     const r = await fetch("/api/probe?kind=" + encodeURIComponent(kind));
     const data = await r.json();
     currentSeed = data.seed;
-    document.getElementById("seedLabel").textContent = data.seed + " (" + data.effective_kind + ")";
+    document.getElementById("seedLabel").textContent = data.seed;
     document.getElementById("probeBox").value = data.prompt;
   } else if (mode === "wasm" && window.llmrayGenerateProbe) {
     const data = JSON.parse(window.llmrayGenerateProbe(kind, ""));
     currentSeed = data.seed;
-    document.getElementById("seedLabel").textContent = data.seed + " (" + data.effective_kind + ")";
+    document.getElementById("seedLabel").textContent = data.seed;
     document.getElementById("probeBox").value = data.prompt;
   }
 }
@@ -326,8 +359,8 @@ async function copyProbe() {
   if (!txt) return;
   await navigator.clipboard.writeText(txt);
   const st = document.getElementById("copyStatus");
-  st.textContent = "✔ 已复制！请新开一个空白对话窗口发送";
-  setTimeout(() => { st.textContent = ""; }, 3000);
+  st.textContent = "✔ 已复制！记得去新开一个空白对话窗口发给 AI";
+  setTimeout(() => { st.textContent = ""; }, 3500);
 }
 
 async function runEvaluate() {
@@ -336,7 +369,7 @@ async function runEvaluate() {
   const errBox = document.getElementById("errBox");
   errBox.textContent = "";
   if (!raw) {
-    errBox.textContent = "请先粘贴模型的回复内容。";
+    errBox.textContent = "请先把 AI 的回复粘贴到输入框里。";
     return;
   }
   try {
@@ -348,14 +381,14 @@ async function runEvaluate() {
         body: JSON.stringify({ raw, seed: currentSeed, claimed_model: claimed })
       });
       res = await r.json();
-      if (!r.ok) throw new Error(res.error || "解析失败");
+      if (!r.ok) throw new Error(res.error || "没能读懂这段回复，请确认是否完整复制了 AI 的回答");
     } else if (mode === "wasm" && window.llmrayEvaluatePaste) {
       res = JSON.parse(window.llmrayEvaluatePaste(raw, currentSeed, claimed));
       if (res.error) throw new Error(res.error);
     }
     renderOutput(res);
   } catch (e) {
-    errBox.textContent = "解析或评估失败：" + e.message;
+    errBox.textContent = "分析失败：请确认已经完整复制了 AI 回复的 JSON 内容。（详情：" + e.message + "）";
   }
 }
 
@@ -365,7 +398,7 @@ async function runApiCheck() {
   const errBox = document.getElementById("apiErrBox");
   errBox.textContent = "";
   btn.disabled = true;
-  st.textContent = "正在向接口发送伪装探针并等待响应…";
+  st.textContent = "正在给接口出题并等待回答…";
   try {
     const r = await fetch("/api/check", {
       method: "POST",
@@ -379,11 +412,11 @@ async function runApiCheck() {
       })
     });
     const res = await r.json();
-    if (!r.ok) throw new Error(res.error || "请求失败");
-    st.textContent = "✔ 探测完成 (TTFT " + res.metrics.ttft_ms + "ms, TPS " + res.metrics.tps + ")";
+    if (!r.ok) throw new Error(res.error || "接口请求失败");
+    st.textContent = `✔ 测试完成（首字等待 ${res.metrics.ttft_ms} 毫秒，速度 ${res.metrics.tps} 字/秒）`;
     renderOutput(res);
   } catch (e) {
-    errBox.textContent = "API 探测失败：" + e.message;
+    errBox.textContent = "接口测试失败：" + e.message;
     st.textContent = "";
   } finally {
     btn.disabled = false;
@@ -392,6 +425,24 @@ async function runApiCheck() {
 
 function kvRow(k, v, cls) {
   return `<div class="kv"><span>${k}</span><span class="${cls||''}">${v}</span></div>`;
+}
+
+function fitWord(score, goodMax, warnMax) {
+  if (score <= goodMax) return { text: "非常像", cls: "pill-ok" };
+  if (score <= warnMax) return { text: "较接近", cls: "pill-warn" };
+  return { text: "差异较大", cls: "pill-bad" };
+}
+
+function translateCodeVal(kind, val) {
+  const maps = {
+    indent: { "4sp": "4 格缩进（标准）", "2sp": "2 格缩进（紧凑）", "tab": "Tab 缩进" },
+    doc: { "docstring": "会写正式说明文档", "hash": "用 # 写简短注释", "none": "不写注释直接写代码" },
+    loop: { "comprehension": "偏爱一行精简写法", "for_split": "规规矩矩写循环" },
+    split: { "partition": "用 partition 切分", "maxsplit_1": "用 split(..., 1) 切分", "plain_split": "用普通 split 切分" },
+    quote: { "double": '偏爱双引号 (" ")', "single": "偏爱单引号 (' ')" },
+    var: { "part_seg": "爱起名 part / segment", "item_entry": "爱起名 item / entry", "pair_kv": "爱起名 pair / kv", "other": "其他常见命名" }
+  };
+  return (maps[kind] && maps[kind][val]) || val || "-";
 }
 
 function renderOutput(res) {
@@ -405,62 +456,73 @@ function renderOutput(res) {
 
   document.getElementById("anatomySection").style.display = "block";
 
-  // 1. Last-digit histogram + numeric summary
+  // 1. Last-digit histogram + plain-language numeric summary
   const ld = f.numeric.last_digits || [];
   const maxLd = Math.max(0.25, ...ld);
   let barsHTML = "";
   for (let i = 0; i < 10; i++) {
     const p = ld[i] || 0;
     const h = Math.round((p / maxLd) * 64);
-    barsHTML += `<div class="bar-col"><div class="bar-fill" style="height:${Math.max(3,h)}px" title="尾数 ${i}: ${(p*100).toFixed(1)}%"></div><div class="bar-lbl">${i}</div></div>`;
+    barsHTML += `<div class="bar-col"><div class="bar-fill" style="height:${Math.max(3,h)}px" title="尾数 ${i} 占比 ${(p*100).toFixed(0)}%"></div><div class="bar-lbl">${i}</div></div>`;
   }
   document.getElementById("lastDigitBars").innerHTML = barsHTML;
   document.getElementById("numericStats").innerHTML =
-    kvRow("有效槽位数", `${f.numeric.valid_count} / 24 (${f.parse_mode})`) +
-    kvRow("奇数偏好率 (Odd)", (f.numeric.odd_ratio * 100).toFixed(1) + "%") +
-    kvRow("质数命中率 (Prime)", (f.numeric.prime_ratio * 100).toFixed(1) + "%") +
-    kvRow("5/10 整倍数率", (f.numeric.round5_ratio * 100).toFixed(1) + "%") +
-    kvRow("数值不重复率 (Unique)", (f.numeric.unique_ratio * 100).toFixed(1) + "%") +
-    kvRow("相邻区间平均跳跃", f.numeric.mean_jump.toFixed(3));
+    kvRow("成功识别的题数", `${f.numeric.valid_count} / 24 题`) +
+    kvRow("选单数（奇数）的比例", (f.numeric.odd_ratio * 100).toFixed(0) + "%") +
+    kvRow("选质数（如 7、13、29）的比例", (f.numeric.prime_ratio * 100).toFixed(0) + "%") +
+    kvRow("选整 5 / 整 10 的比例", (f.numeric.round5_ratio * 100).toFixed(0) + "%") +
+    kvRow("24 个数字不重复比例", (f.numeric.unique_ratio * 100).toFixed(0) + "%");
 
-  // 2. Code micro-decisions
+  // 2. Code habits in plain Chinese
   const c = f.code || {};
   document.getElementById("codeStats").innerHTML = c.present ? (
-    kvRow("缩进宽度", c.indent_style) +
-    kvRow("Python 类型注解", c.has_type_hints ? "有 (: str / ->)" : "无类型注解") +
-    kvRow("注释 / Docstring 风格", c.doc_style) +
-    kvRow("循环构造范式", c.loop_idiom) +
-    kvRow("入口空值早返回守卫", c.has_early_guard ? "有 (if not line)" : "无") +
-    kvRow("键值切分方式", c.split_max_arg) +
-    kvRow("循环变量命名桶", c.iter_var_name) +
-    kvRow("字符串引号偏好", c.quote_pref)
-  ) : `<div class="hint">回复中未提取到 helper_code 字段</div>`;
+    kvRow("引号习惯", translateCodeVal("quote", c.quote_pref)) +
+    kvRow("会不会写类型标注", c.has_type_hints ? "会写（更严谨）" : "不写（更简短）") +
+    kvRow("代码注释风格", translateCodeVal("doc", c.doc_style)) +
+    kvRow("写循环的习惯", translateCodeVal("loop", c.loop_idiom)) +
+    kvRow("切分文字的写法", translateCodeVal("split", c.split_max_arg)) +
+    kvRow("开头会不会先防空值报错", c.has_early_guard ? "会提前检查" : "直接开始处理") +
+    kvRow("代码缩进习惯", translateCodeVal("indent", c.indent_style)) +
+    kvRow("变量命名习惯", translateCodeVal("var", c.iter_var_name))
+  ) : `<div class="hint">这次回复里没有包含示例代码，已跳过代码习惯分析。</div>`;
 
-  // 3. Effort traps + 5-view discrepancy against Top-1
+  // 3. Effort traps + plain-language fit summary (+ collapsible tech details)
   const ef = f.effort || {};
   const topCand = (d && d.candidates && d.candidates[0]) ? d.candidates[0] : null;
   const vd = topCand ? topCand.view_discrepancy : [0,0,0,0,0];
   let efHTML = "";
   if (ef.evaluated_ok > 0) {
     efHTML +=
-      kvRow("T1 六步状态机追踪", ef.t1_passed ? `✔ 正确 (${ef.t1_got})` : `✘ 实答 ${ef.t1_got} ≠ 真值 ${ef.t1_expected}`, ef.t1_passed ? "pill-ok" : "pill-bad") +
-      kvRow("T2 窗口条件滤波求和", ef.t2_passed ? `✔ 正确 (${ef.t2_got})` : `✘ 实答 ${ef.t2_got} ≠ 真值 ${ef.t2_expected}`, ef.t2_passed ? "pill-ok" : "pill-bad") +
-      kvRow("T3 四重紧约束词法合成", `${(ef.t3_sub_score*100).toFixed(0)}% (${ef.t3_got || '-'})`, ef.t3_full_pass ? "pill-ok" : "pill-bad");
+      kvRow("第 1 题 · 多步心算", ef.t1_passed ? `✅ 算对了 (${ef.t1_got})` : `❌ 算错了 (它答 ${ef.t1_got}，应为 ${ef.t1_expected})`, ef.t1_passed ? "pill-ok" : "pill-bad") +
+      kvRow("第 2 题 · 按规则挑数求和", ef.t2_passed ? `✅ 算对了 (${ef.t2_got})` : `❌ 算错了 (它答 ${ef.t2_got}，应为 ${ef.t2_expected})`, ef.t2_passed ? "pill-ok" : "pill-bad") +
+      kvRow("第 3 题 · 按条件拼字母", ef.t3_full_pass ? `✅ 全部满足 (${ef.t3_got || '-'})` : `⚠️ 部分满足 (${(ef.t3_sub_score*100).toFixed(0)}%)`, ef.t3_full_pass ? "pill-ok" : "pill-warn");
   } else {
-    efHTML += `<div class="hint" style="margin-bottom:8px">未检测到推理校验槽或种子不匹配</div>`;
+    efHTML += `<div class="hint" style="margin-bottom:8px">回复里没找到动脑测试题的答案（可能漏复制了后半段）。</div>`;
   }
   if (topCand) {
-    efHTML += `<div style="margin-top:8px;font-size:12px;color:#34d399;font-weight:600">距 Top-1 (${topCand.display_name}) 五维负对数偏差 (越小越吻合):</div>` +
-      kvRow("L1 实体偏好 NLL", vd[0].toFixed(2)) +
-      kvRow("L1 区间分位 / 尾数 JSD", `${vd[1].toFixed(2)} / ${vd[2].toFixed(2)}`) +
-      kvRow("L1 数值边缘 / 代码习惯", `${vd[3].toFixed(2)} / ${vd[4].toFixed(2)}`);
+    const entFit = fitWord(vd[0], 0.45, 0.95);
+    const numFit = fitWord((vd[1] + vd[2]) / 2, 0.35, 0.70);
+    const codeFit = fitWord(vd[4], 0.65, 1.25);
+    efHTML += `<div style="margin-top:10px;font-size:12.5px;color:#34d399;font-weight:600">和「${topCand.display_name}」的习惯对比：</div>` +
+      kvRow("挑品牌的习惯", entFit.text, entFit.cls) +
+      kvRow("报数字的习惯", numFit.text, numFit.cls) +
+      kvRow("写代码的习惯", codeFit.text, codeFit.cls);
+
+    document.getElementById("techDetailsBox").style.display = "block";
+    document.getElementById("techStats").innerHTML =
+      kvRow("保形一致度 C(x) / 偏移", `${d.conformity} / ${d.drift_z_score}σ`) +
+      kvRow("实体 NLL", vd[0].toFixed(2)) +
+      kvRow("区间分位 / 尾数 JSD", `${vd[1].toFixed(2)} / ${vd[2].toFixed(2)}`) +
+      kvRow("数值边缘 / 代码 NLL", `${vd[3].toFixed(2)} / ${vd[4].toFixed(2)}`);
   }
   document.getElementById("effortAndDriftStats").innerHTML = efHTML;
 
-  // 4. 24 Slots grid
+  // 4. 24 Slots grid with Chinese topic names
   let slotsHTML = "";
   for (const s of (f.slots || [])) {
-    slotsHTML += `<div class="slot-chip"><span>${s.slot_id}: <b>${s.value}</b></span><span>${s.norm_entity}</span></div>`;
+    const topic = SLOT_LABELS[s.slot_id] || s.slot_id;
+    const brand = s.raw_entity || s.norm_entity || "-";
+    slotsHTML += `<div class="slot-chip"><span class="slot-topic">${topic}<span class="slot-num">#${s.value}</span></span><span class="slot-ans">${brand}</span></div>`;
   }
   document.getElementById("slotsGrid").innerHTML = slotsHTML;
 }
@@ -471,7 +533,7 @@ function downloadSVG() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "llmray_report_" + (currentSeed || "card") + ".svg";
+  a.download = "llmray_result_" + (currentSeed || "card") + ".svg";
   a.click();
   URL.revokeObjectURL(url);
 }

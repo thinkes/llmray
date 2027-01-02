@@ -235,43 +235,43 @@ func (e *Engine) EvaluateMulti(runs []*extract.ExtractedFeatures) *Diagnosis {
 	switch {
 	case mixRep != nil && mixRep.Detected:
 		diag.Verdict = VerdictSpoofOrMixture
-		diag.VerdictTitle = "检测到混池掺水 (Mixed Model Pool)"
+		diag.VerdictTitle = "疑似混用多个模型"
 		diag.Headline = mixRep.Summary
 	case top.ConformityPValue < 0.02 || top.MahalanobisDrift > 2.65:
 		diag.Verdict = VerdictOutOfBankDrift
-		diag.VerdictTitle = "域外漂移 / 疑似未知新模型或官方暗改"
+		diag.VerdictTitle = "不在已知模型库中（疑新模型或刚更新）"
 		diag.Headline = fmt.Sprintf(
-			"最近邻为 %s (%.1f%%)，但距基准包络偏移 %.2fσ (保形一致度 C=%.3f < 0.02)——疑似未入库模型、重度改写包装或官方静默灰度更新。",
-			top.DisplayName, top.Posterior*100, top.MahalanobisDrift, top.ConformityPValue,
+			"最接近 %s (%.1f%%)，但整体回答习惯偏离正常范围——可能是库里还没有的新模型、被套了很重的人设，或官方刚静默升级。",
+			top.DisplayName, top.Posterior*100,
 		)
 	case effRep.Status == "SEVERE_DOWNGRADE" || effRep.Status == "REDUCED_EFFORT":
 		diag.Verdict = VerdictDegradedEffort
-		diag.VerdictTitle = "真身但推理降档 (Same Model, Degraded Effort)"
+		diag.VerdictTitle = "像是真身，但动脑能力变弱（疑被降智）"
 		diag.Headline = fmt.Sprintf(
-			"身份指纹匹配 %s (%.1f%%, C=%.2f)，但推理出力仅 %.0f/100 (低于基线 %.0f)——疑似被压低 reasoning_effort 或剥离思考链。",
-			top.DisplayName, top.Posterior*100, top.ConformityPValue, effRep.EffortIndex, effRep.ExpectedBaseline,
+			"回答习惯像 %s (%.1f%%)，但现场动脑测试仅 %.0f 分（正常约 %.0f 分）——疑似被调低了思考深度。",
+			top.DisplayName, top.Posterior*100, effRep.EffortIndex, effRep.ExpectedBaseline,
 		)
 	default:
 		diag.Verdict = VerdictVerifiedMatch
-		diag.VerdictTitle = "纯血匹配 (Verified Identity & Effort)"
+		diag.VerdictTitle = "特征吻合 · 状态正常"
 		if famSiblings >= 2 && (famPost-top.Posterior) >= 0.08 {
 			diag.Headline = fmt.Sprintf(
-				"家族归属 %s (%.1f%%)，最匹配 %s (%.1f%%, 保形一致度 C=%.2f, 出力 %.0f/100)。",
-				strings.ToUpper(top.Family), famPost*100, top.DisplayName, top.Posterior*100, top.ConformityPValue, effRep.EffortIndex,
+				"大概率属于 %s 家族 (%.0f%%)，其中最像 %s (%.1f%%)，现场动脑测试 %.0f 分，状态正常。",
+				strings.ToUpper(top.Family), famPost*100, top.DisplayName, top.Posterior*100, effRep.EffortIndex,
 			)
 		} else {
 			diag.Headline = fmt.Sprintf(
-				"身份特征与推理出力均落入 %s 正常包络 (后验 %.1f%%, 保形一致度 C=%.2f, 出力 %.0f/100)。",
-				top.DisplayName, top.Posterior*100, top.ConformityPValue, effRep.EffortIndex,
+				"回答习惯与 %s 高度吻合 (%.1f%%)，现场动脑测试 %.0f 分，表现正常。",
+				top.DisplayName, top.Posterior*100, effRep.EffortIndex,
 			)
 		}
 	}
 
 	if len(runs) == 1 && runs[0].Numeric.ValidCount < 16 {
-		diag.Notes = append(diag.Notes, fmt.Sprintf("有效数值槽位较少 (%d/24)，建议重跑一轮以提升统计置信度。", runs[0].Numeric.ValidCount))
+		diag.Notes = append(diag.Notes, fmt.Sprintf("这次只成功提取到 %d/24 道题的答案，建议新开对话重测一轮结果会更稳。", runs[0].Numeric.ValidCount))
 	}
 	if diag.BankSource == "bootstrap-calibrated" {
-		diag.Notes = append(diag.Notes, "当前使用内置 Bootstrap 先验基准库；生产审计建议运行 `llmray collect` 采集最新官方直连快照。")
+		diag.Notes = append(diag.Notes, "该候选模型目前使用的是参考先验数据，尚未经过官方实测采集。")
 	}
 	return diag
 }
@@ -326,18 +326,18 @@ func (e *Engine) CompareCanary(bareFeat, stealthFeat *extract.ExtractedFeatures)
 	if diffModel && (bareTier > stealthTier || bareFam != dStealth.Candidates[0].Family || (dBare.Effort.EffortIndex-dStealth.Effort.EffortIndex) >= 30) {
 		rep.SpoofSuspected = true
 		rep.Summary = fmt.Sprintf(
-			"实锤特供过检嫌疑：公开模板命中 [%s %.0f%%]，换成业务伪装探针后暴露为 [%s %.0f%%]！网关极可能配置了探针正则白名单。",
+			"疑似防测作弊：直接问测试题像 [%s %.0f%%]，换种日常问法就露馅变成了 [%s %.0f%%]，接口可能对常见测试题做了特殊放行！",
 			dBare.TopDisplayName, dBare.TopPosterior*100, dStealth.TopDisplayName, dStealth.TopPosterior*100,
 		)
 		dStealth.Canary = rep
 		dStealth.Verdict = VerdictSpoofOrMixture
-		dStealth.VerdictTitle = "检测到探针正则过检作弊 (Anti-Probe Spoofing)"
+		dStealth.VerdictTitle = "疑似防测作弊（换种问法就露馅）"
 		dStealth.Headline = rep.Summary
 		return dStealth
 	}
 
 	rep.Summary = fmt.Sprintf(
-		"明暗双探针一致：公开模板 [%s %.0f%%] vs 业务伪装探针 [%s %.0f%%]，未发现网关正则特供。",
+		"两种问法表现一致：常规题 [%s %.0f%%] vs 日常伪装题 [%s %.0f%%]，未发现针对测试题的作弊放行。",
 		dBare.TopDisplayName, dBare.TopPosterior*100, dStealth.TopDisplayName, dStealth.TopPosterior*100,
 	)
 	dStealth.Canary = rep
@@ -398,20 +398,20 @@ func evaluateEffortAxis(runs []*extract.ExtractedFeatures, snap *bank.ModelSnaps
 			EffortIndex:      0,
 			ExpectedBaseline: baseline,
 			Status:           "UNGRADED",
-			Summary:          "未包含动态种子推理校验字段，无法评估出力档位。",
+			Summary:          "回复里没有包含动脑测试题的答案，本次只评估了回答习惯。",
 		}
 	}
 	avg := math.Round((tot/float64(cnt))*10) / 10
 	delta := math.Round((avg-baseline)*10) / 10
 
 	status := "FULL_EFFORT"
-	summary := fmt.Sprintf("动态推理校验得分 %.0f/100（%s 基线 %.0f），推理深度正常。", avg, modelName, baseline)
+	summary := fmt.Sprintf("现场动脑测试拿了 %.0f/100 分（%s 正常约 %.0f 分），思考能力正常。", avg, modelName, baseline)
 	if baseline >= 75.0 && delta <= -35.0 {
 		status = "SEVERE_DOWNGRADE"
-		summary = fmt.Sprintf("动态推理得分仅 %.0f/100（显著低于 %s 基线 %.0f），高度疑似被关闭思考或压至最低 reasoning_effort。", avg, modelName, baseline)
+		summary = fmt.Sprintf("现场动脑测试仅 %.0f/100 分（远低于 %s 正常的 %.0f 分），高度疑似被关闭深度思考或被降智。", avg, modelName, baseline)
 	} else if baseline >= 75.0 && delta <= -20.0 {
 		status = "REDUCED_EFFORT"
-		summary = fmt.Sprintf("动态推理得分 %.0f/100（低于 %s 基线 %.0f），疑似推理出力打折（建议多跑 2 轮复核）。", avg, modelName, baseline)
+		summary = fmt.Sprintf("现场动脑测试只有 %.0f/100 分（低于 %s 正常的 %.0f 分），可能被调低了思考深度，建议多测一轮。", avg, modelName, baseline)
 	}
 	return EffortReport{
 		EffortIndex:      avg,
@@ -520,8 +520,8 @@ func (e *Engine) detectMixturePool(runs []*extract.ExtractedFeatures, ranks []Ca
 			WeightB:    math.Round((1.0-bestPi)*100) / 100,
 			DeltaBIC:   math.Round(deltaBIC*100) / 100,
 			Summary: fmt.Sprintf(
-				"检测到混池负载均衡 (ΔBIC=+%.1f)：约 %.0f%% 请求指向 [%s]，约 %.0f%% 请求掺入 [%s]。",
-				deltaBIC, bestPi*100, candProfs[bestA].DisplayName, (1.0-bestPi)*100, candProfs[bestB].DisplayName,
+				"检测到回答风格在多个模型间来回切换：约 %.0f%% 像 [%s]，约 %.0f%% 像 [%s]，后台疑似混池分发。",
+				bestPi*100, candProfs[bestA].DisplayName, (1.0-bestPi)*100, candProfs[bestB].DisplayName,
 			),
 		}
 	}
